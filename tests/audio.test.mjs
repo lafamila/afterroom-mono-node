@@ -12,6 +12,7 @@ test('game controls are safe before a gesture or without Web Audio', () => {
   sound.play('unlock')
   sound.play('door')
   sound.play('spray', 'spray')
+  sound.play('empty', 'spray')
   for (const event of actions) sound.play(event)
   sound.step(true)
   sound.ambience(null)
@@ -126,6 +127,11 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
     shots.unlock = await render(s => s.play('unlock', 'door', .68))
     shots.door = await render(s => s.play('door', 'door', -.68))
     shots.spray = await render(s => s.play('spray', 'spray'))
+    shots.emptyCan = await render(s => s.play('empty', 'spray'))
+    shots.emptyWithoutNoise = await render(s => {
+      s.noise.getChannelData(0).fill(0)
+      s.play('empty', 'spray')
+    })
     shots.stroke = await render(s => {
       for (const time of [0, .125, .25, .375]) {
         advance(s.ctx, time)
@@ -184,6 +190,7 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       s.play('unlock')
       s.play('door')
       s.play('spray', 'spray')
+      s.play('empty', 'spray')
       for (const event of actions) s.play(event)
     })
     return { shots, left, right, held, empty, quiet, presentHum, pastHum, bells }
@@ -206,6 +213,10 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
   const spray = result.shots.spray[0]
   assert.ok(spray.bands.slice(0, 3).every(value => value > .01), 'single spray lasts one stroke')
   assert.ok(faded(spray), 'single spray fades by 230 ms')
+  const emptyCan = result.shots.emptyCan[0]
+  assert.ok(emptyCan.bands[0] > emptyCan.energy * .95 && emptyCan.tenths[1] < emptyCan.energy * 1e-10,
+    'an empty nozzle clicks immediately and falls silent within 100 ms')
+  assert.deepEqual(result.shots.emptyCan, result.shots.emptyWithoutNoise, 'empty nozzle has no spray hiss')
   assert.ok(result.shots.stroke[0].bands[3] > .01, 'continued drawing sustains the hiss')
   assert.deepEqual(result.pastHum, result.presentHum, 'ambient sound does not reveal the era')
   assert.ok(faded(result.shots.drawTick[0]) && result.shots.drawWin[0].bands[3] > .01)

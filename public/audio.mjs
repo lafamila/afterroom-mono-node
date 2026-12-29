@@ -255,6 +255,12 @@ export class Foley {
         air(.36, 270, .38, .65)
         click(.4, 940)
         break
+      case 'empty':
+        // Only the plastic plunger striking its stop and the spring rebounding.
+        tone(0, 2140, 817, .015, .145, 'triangle')
+        tone(.001, 607, 260, .026, .13, 'triangle')
+        tone(.021, 1520, 930, .013, .07, 'triangle')
+        break
       case 'spray':
         // The nozzle hiss overlaps the next 125 ms stroke, without a repeated click.
         this.voice('noise', 6300 * jitter(), pan, now, .14 * volume, .158, 0, .123)
