@@ -865,8 +865,10 @@ kbd:last-of-type {
 }
 #practice {
   font-size: 15px;
-  max-width: 48vw;
+  max-width: max(48vw, 184px);
   line-height: 1.6;
+  word-break: keep-all;
+  text-wrap: balance;
 }
 #bag {
   display: flex;
