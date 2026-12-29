@@ -3,23 +3,28 @@ import { lensFor } from './walls.mjs'
 import { createSurfaces, TextLayer } from './graphics/surfaces.mjs'
 import { buildPaint, buildRoom, Material, Mesh, rgb, roomGeometryKey } from './graphics/architecture.mjs'
 import { lightCapacity, program, upload } from './graphics/program.mjs'
+import { carriedPose, dyePalette, grips, markPlayer, pivots, playerPose } from './graphics/player.mjs'
 
 async function loadModel(name) {
   const response = await fetch('/models/' + name + '.json')
   if (!response.ok) throw new Error('모델을 불러오지 못했습니다. ' + name)
-  const { positions, normals, colors, indices, handsetFirst } = await response.json()
+  const model = await response.json()
+  const { positions, normals, colors, indices, handsetFirst, sockets, restArmFirst } = model
   const vertices = new Float32Array(positions.length * 4)
   for (let p = 0; p < positions.length; p += 3) {
     const k = p * 4
-    vertices.set(positions.slice(p, p + 3), k)
-    vertices.set(normals.slice(p, p + 3), k + 3)
-    vertices.set(colors.slice(p, p + 3), k + 6)
+    for (let i = 0; i < 3; i++) {
+      vertices[k + i] = positions[p + i]
+      vertices[k + 3 + i] = normals[p + i]
+      vertices[k + 6 + i] = colors[p + i]
+    }
     if (name === 'phone' && p / 3 >= handsetFirst) vertices[k + 9] = 1
     // The Blender LCD material is #5efbd7, exported with three decimal places.
     const lcd = name === 'mobile' && colors[p] === .369 && colors[p + 1] === .984 && colors[p + 2] === .843
     vertices[k + 11] = lcd ? Material.lit : Material.plain
   }
-  return { vertices, indices }
+  if (model.dyeZones || model.limbs) markPlayer(vertices, model)
+  return { vertices, indices, sockets, restArmFirst }
 }
 
 function panel(x, y, z, w, h, layer, color = 0xffffff) {
@@ -52,12 +57,22 @@ export async function createScene(canvas) {
   const shader = program(gl)
   const u = shader.locations
   const meshes = {}
-  const models = [...Object.keys(kinds), 'player', 'cabinetOpen', 'sprayEmpty', 'lever', 'pushBar']
+  const arms = new Set(Object.values(grips).map(grip => grip.mesh))
+  const models = [...Object.keys(kinds), 'player', ...arms, 'cabinetOpen', 'sprayEmpty', 'lever', 'pushBar']
+  let restArmFirst, sockets
+  const originalColors = dyePalette()
   const load = Promise.all(models.map(async kind => {
-    meshes[kind] = upload(gl, await loadModel(kind))
+    const model = await loadModel(kind)
+    meshes[kind] = upload(gl, model)
+    if (kind === 'player') {
+      restArmFirst = model.restArmFirst
+      sockets = model.sockets
+      gl.uniform3fv(u.joints, pivots(sockets))
+    }
   }))
   const surfaces = createSurfaces(gl)
   meshes.shadow = upload(gl, flat(2.96, 2.12, Material.shadow))
+  meshes.bootShadow = upload(gl, flat(.39, .7, Material.shadow))
   meshes.boardWriting = upload(gl, panel(0, 1.30, .044, 1.58, .95, TextLayer.board))
   meshes.dial = upload(gl, panel(.11, .217, .118, .227, .046, Material.lit, 0xffbb43))
   meshes.pilot = upload(gl, panel(.222, 1.69, .392, .046, .017, Material.lit, 0xa6ff68))
@@ -98,9 +113,9 @@ export async function createScene(canvas) {
     return true
   }
 
-  function pose(x = 0, y = 0, z = 0, yaw = 0, size = 1, carryMode = 0, on = false, stride = 0) {
+  function pose(x = 0, y = 0, z = 0, yaw = 0, size = 1, carryMode = 0, on = false) {
     gl.uniform4f(u.pose, x, y, z, yaw)
-    gl.uniform4f(u.state, size, carryMode, +on, stride)
+    gl.uniform3f(u.state, size, carryMode, +on)
   }
 
   function object(model) {
@@ -150,10 +165,10 @@ export async function createScene(canvas) {
 
     const yaw = camera.yaw, pitch = camera.pitch ?? 0
     const s = Math.sin(yaw), c = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch)
-    const lens = lensFor(w / h)
+    const lens = lensFor(w / h), eyeY = camera.y ?? 1.62
     gl.uniform2f(u.resolution, w, h)
     gl.uniform2f(u.lens, lens * h / w, lens)
-    gl.uniform3f(u.eye, camera.x, camera.y ?? 1.62, camera.z)
+    gl.uniform3f(u.eye, camera.x, eyeY, camera.z)
     gl.uniformMatrix3fv(u.view, false, [c, -s * sp, s * cp, 0, cp, sp, s, c * sp, -c * cp])
     gl.uniform1f(u.time, timeSeconds)
     let count = 0
@@ -212,9 +227,28 @@ export async function createScene(canvas) {
         }
       }
     }
-    for (const p of players) {
-      pose(p.x, 0, p.z, -p.yaw, .81)
+    const visible = []
+    const halfWidth = w / (h * lens), halfHeight = 1 / lens
+    // Enclose the full stride, name, held chair and floor shadow in a sphere.
+    const radius = 1.8
+    for (const [i, p] of players.entries()) {
+      const body = playerPose(p, timeSeconds, motion.get(p.id), sockets)
+      motion.set(p.id, body)
+      const dx = body.x - camera.x, dz = body.z - camera.z, dy = 1 - eyeY
+      const forward = dx * s - dz * c, depth = forward * cp + dy * sp
+      if (depth < -radius ||
+          Math.abs(dx * c + dz * s) > depth * halfWidth + radius * Math.hypot(1, halfWidth) ||
+          Math.abs(dy * cp - forward * sp) > depth * halfHeight + radius * Math.hypot(1, halfHeight)) continue
+      visible.push(i)
+      pose(body.x, 0, body.z, body.yaw, .78)
       meshes.shadow.draw()
+      const cos = Math.cos(body.yaw), sin = Math.sin(body.yaw)
+      for (const foot of body.feet) {
+        const x = body.x + cos * foot.x + sin * foot.z
+        const z = body.z - sin * foot.x + cos * foot.z
+        pose(x, 0, z, body.yaw, Math.max(.3, 1 - (body.y + foot.y) * 6))
+        meshes.bootShadow.draw()
+      }
     }
     gl.depthMask(true)
     for (const o of objects) {
@@ -223,24 +257,24 @@ export async function createScene(canvas) {
       object(o)
       if (ringing && pulse > .165) meshes.call.draw()
     }
-    players.forEach((p, i) => {
-      if (Math.hypot(camera.x - p.x, camera.z - p.z) < .36) return
-      const previous = motion.get(p.id)
-      const moved = previous && Math.hypot(p.x - previous.x, p.z - previous.z) > .002
-      const step = moved ? timeSeconds : (previous?.step ?? -1)
-      const stride = Math.sin(timeSeconds * 12) * Math.max(0, 1 - (timeSeconds - step) * 5)
-      motion.set(p.id, { x: p.x, z: p.z, step })
-      pose(p.x, Math.abs(stride) * .025, p.z, Math.PI - p.yaw, 1, 0, false, stride)
-      meshes.player.draw()
-      if (p.held) {
-        const x = p.x + .24 * Math.cos(p.yaw) + .28 * Math.sin(p.yaw)
-        const z = p.z + .24 * Math.sin(p.yaw) - .28 * Math.cos(p.yaw)
-        pose(x, .62, z, Math.PI - p.yaw, carrySizes[p.held.kind])
+    for (const i of visible) {
+      const p = players[i]
+      const body = motion.get(p.id)
+      if (Math.hypot(camera.x - body.x, camera.z - body.z) < .36) continue
+      const { grip } = body
+      gl.uniform2fv(u.gait, body.angles)
+      gl.uniform3fv(u.dyes, p.dyes ? dyePalette(p.dyes) : originalColors)
+      pose(body.x, body.y, body.z, body.yaw)
+      meshes.player.draw(grip ? restArmFirst : undefined)
+      if (grip) {
+        meshes[grip.mesh].draw()
+        const [x, y, z, angle, size] = carriedPose(body, grip)
+        pose(x, y, z, angle, size)
         object(p.held)
       }
-      pose(p.x, 0, p.z, -yaw)
+      pose(body.x, 0, body.z, -yaw)
       meshes['name' + i]?.draw()
-    })
+    }
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
     gl.depthMask(false)
     pose()

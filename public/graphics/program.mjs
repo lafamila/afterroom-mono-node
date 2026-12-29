@@ -1,4 +1,5 @@
 import { TextLayer } from './surfaces.mjs'
+import { playerMaterial, zones } from './player.mjs'
 
 // An 18 m tutorial hall can contain 36 ceiling panels plus prop lights.
 export const lightCapacity = 48
@@ -17,21 +18,54 @@ uniform mat3 view;
 uniform vec2 lens;
 uniform vec4 pose;
 uniform float roll;
-uniform vec4 state; // scale, carry mode (-1: stowed note), active lamp/phone, stride
+uniform vec3 state; // scale, carry mode (-1: stowed note), active lamp/phone
+uniform vec3 joints[8];  // hip/knee pairs then shoulder/elbow pairs
+uniform vec2 gait[4];
+uniform vec3 dyes[${zones.metal - 1}];
 uniform int count;
 uniform vec4 lamps[${lightCapacity}];
 uniform vec3 hues[${lightCapacity}];
 uniform float time;
 
 out vec2 uv;
+out vec3 actorNormal;
+out vec3 actorView;
+out vec3 cloth;
 out vec2 paintUv;
 out vec3 albedo;
 out vec3 light;
 out float depth;
 flat out int layer;
 
+void bend(inout vec3 pos, inout vec3 n, vec3 pivot, float angle) {
+  mat2 turn = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
+  pos.yz = pivot.yz + turn * (pos.yz - pivot.yz);
+  n.yz = turn * n.yz;
+}
+
 void main() {
   vec3 local = position;
+  vec3 n = normal;
+  layer = int(tex.z);
+  albedo = color;
+  if (layer == ${playerMaterial}) {
+    int zone = int(tex.x);
+    int limb = int(tex.y) - 1;
+    if (limb >= 0) {
+      // Rotate the distal segment first. Feather only a narrow band around
+      // the joint, leaving boots and gloves rigid.
+      vec3 hinge = joints[2*limb + 1];
+      float weight = 1. - smoothstep(hinge.y - .048, hinge.y + .048, position.y);
+      // The rigid knee shell and its fasteners rotate as one assembly.
+      if (limb < 2 && zone == ${zones.straps} && abs(position.y - hinge.y) < .1) weight = .5;
+      bend(local, n, hinge, gait[limb].y * weight);
+      bend(local, n, joints[2*limb], gait[limb].x);
+    }
+    if (zone > 0 && zone < ${zones.metal}) {
+      vec3 dye = dyes[zone-1];
+      if (dye.r >= 0.) albedo = dye * (.42 + .76 * max(color.r,max(color.g,color.b)));
+    }
+  }
   if (state.y > 1.5) {
     local.yz = mat2(.7648, .6442, -.6442, .7648) * local.yz;
   }
@@ -41,14 +75,8 @@ void main() {
     local.y += abs(sin(time * 46.)) * .015;
     local.z += cos(time * 58.) * .005;
   }
-  if (state.w != 0.0 && local.y < .82) {
-    float stride = sign(local.x) * state.w * (.82 - local.y);
-    local.z += stride * .34;
-    local.y += max(0.0, stride * .105);
-  }
   float c = cos(pose.w), s = sin(pose.w);
   mat3 rotation = mat3(c,0,-s, 0,1,0, s,0,c);
-  vec3 n = normal;
   if (roll != 0.) {
     mat2 turn = mat2(cos(roll), sin(roll), -sin(roll), cos(roll));
     local.xy = turn * local.xy;
@@ -70,10 +98,11 @@ void main() {
   }
   gl_Position = vec4(p.xy * lens, p.z * 1.0012 - .05003, p.z);
   depth = p.z;
-  layer = int(tex.z);
+  actorNormal = n;
+  actorView = eye - world;
+  cloth = position;
   paintUv = normal.y > .5 ? world.xz : vec2(world.x + world.z, world.y);
   uv = tex.xy;
-  albedo = color;
   light = vec3(.245, .23, .205) + .052 * n.y;
   for (int i = 0; i < count; i++) {
     vec3 l = lamps[i].xyz - world;
@@ -99,6 +128,9 @@ uniform vec2 resolution;
 uniform float time;
 
 in vec2 uv;
+in vec3 actorNormal;
+in vec3 actorView;
+in vec3 cloth;
 in vec2 paintUv;
 in vec3 albedo;
 in vec3 light;
@@ -111,7 +143,32 @@ void main() {
   vec3 color = albedo;
   float opacity = 1.;
   vec2 radial = uv * 2. - 1.;
-  if (layer == -8) {
+  if (layer == ${playerMaterial}) {
+    int zone = int(uv.x + .5);
+    vec3 n = normalize(actorNormal), v = normalize(actorView);
+    float rim = pow(1. - clamp(dot(n,v),0.,1.), 3.);
+    vec3 reflected = reflect(-v,n);
+    color *= light;
+    if (zone == ${zones.visor}) {
+      // A dark curved face shield picks up the ceiling and a narrow
+      // fluorescent reflection which tracks the viewer, not the mesh.
+      float sky = smoothstep(-.05,.7,reflected.y);
+      float strip = 1. - smoothstep(.025,.065,abs(reflected.y - .53));
+      strip *= 1. - smoothstep(.44,.82,abs(reflected.x));
+      color = color*.83 + vec3(.10,.14,.15)*sky + vec3(.20,.29,.31)*rim
+              + vec3(.53,.52,.39)*strip;
+    } else if (zone == ${zones.mask} || zone == ${zones.gloves} || zone == ${zones.boots} || zone == ${zones.metal}) {
+      float shine = pow(max(0.,dot(reflected,normalize(vec3(-.32,1.,.22)))), 22.);
+      color += (zone == ${zones.metal} ? .31 : .092) * vec3(.94,.88,.72) * (shine + .5*rim);
+    } else {
+      // Keep fine canvas fibres tied to the garment and soften at distance.
+      vec2 weave = vec2(cloth.x + cloth.z, cloth.y) * 660.;
+      float fade = 1. - smoothstep(.7,3.1,max(fwidth(weave.x),fwidth(weave.y)));
+      color *= 1. + .048 * fade * sin(weave.x) * sin(weave.y);
+      color += vec3(.05,.042,.03)*rim;
+    }
+    color /= max(1., max(color.r,max(color.g,color.b))*.77 + .31);
+  } else if (layer == -8) {
     // A capsule gives rounded joins. Anchor the overspray to the surface so
     // grains do not shimmer when the camera moves.
     vec2 tangent = albedo.xy;
@@ -184,7 +241,7 @@ export function program(gl) {
   if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result))
   gl.useProgram(result)
   const locations = {}
-  for (const key of ['eye', 'view', 'lens', 'pose', 'roll', 'state', 'count', 'lamps', 'hues', 'time', 'tiles', 'textAtlas', 'resolution']) {
+  for (const key of ['eye', 'view', 'lens', 'pose', 'roll', 'state', 'joints', 'gait', 'dyes', 'count', 'lamps', 'hues', 'time', 'tiles', 'textAtlas', 'resolution']) {
     locations[key] = gl.getUniformLocation(result, key)
   }
   gl.uniform1i(locations.tiles, 0)
@@ -206,9 +263,9 @@ export function upload(gl, mesh) {
     gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 48, i * 12)
   }
   return {
-    draw() {
+    draw(indexCount = count) {
       gl.bindVertexArray(vao)
-      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0)
+      gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_INT, 0)
     },
     dispose() {
       gl.deleteVertexArray(vao)

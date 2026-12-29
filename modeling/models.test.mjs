@@ -2,17 +2,19 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {test} from 'node:test'
 import {kinds} from '../public/rules.mjs'
+import {grips, zones} from '../public/graphics/player.mjs'
 
 async function mesh(name) {
   return JSON.parse(await readFile(new URL(`../public/models/${name}.json`, import.meta.url), 'utf8'))
 }
 
+const arms = Object.fromEntries(Object.values(grips).map(({mesh}) => [mesh, {arm: true}]))
 const fixtures = {
   lever: {bounds: [[-.2, .025], [-.025, .025], [-.066, .025]]},
   pushBar: {bounds: [[-.48, .48], [-.041, .041], [-.0325, .0325]]},
 }
 
-for (const [name, spec] of Object.entries({...kinds, ...fixtures, sprayEmpty: {height: .343}, cabinetOpen: kinds.cabinet, player: {height: 1.81}})) {
+for (const [name, spec] of Object.entries({...kinds, ...fixtures, ...arms, sprayEmpty: {height: .343}, cabinetOpen: kinds.cabinet, player: {height: 1.81}})) {
   test(`Blender mesh ${name} is ready for WebGL`, async () => {
     const {positions: p, colors: c, indices, normals: n} = await mesh(name)
     assert.equal(p.length % 3, 0)
@@ -29,7 +31,9 @@ for (const [name, spec] of Object.entries({...kinds, ...fixtures, sprayEmpty: {h
       const length = Math.hypot(n[i], n[i + 1], n[i + 2])
       assert.ok(Math.abs(length - 1) < .001, 'Normals must be unit vectors')
     }
-    if (spec.bounds) {
+    if (spec.arm) {
+      assert.ok(min > .82 && max < 1.25, 'Forearms must stay in the elbow/hand range')
+    } else if (spec.bounds) {
       const bounds = [0, 1, 2].map(axis => {
         const values = p.filter((_, i) => i % 3 === axis)
         return [Math.min(...values), Math.max(...values)]
@@ -153,3 +157,103 @@ test('both ends of the push bar seat against the door supports', async () => {
     assert.ok(seated)
   }
 })
+
+function membership(groups, vertexCount) {
+  const names = Array(vertexCount)
+  for (const [name, runs] of Object.entries(groups)) {
+    let end = -1
+    for (const [start, count] of runs) {
+      assert.ok(Number.isInteger(start) && Number.isInteger(count))
+      assert.ok(start > end && count > 0 && start + count <= vertexCount, name)
+      end = start + count
+      for (let i = start; i < end; i++) {
+        assert.equal(names[i], undefined, 'Vertex groups must not overlap within one channel')
+        names[i] = name
+      }
+    }
+  }
+  return names
+}
+
+test('explorer sockets, dye groups and the right forearm draw boundary agree', async () => {
+  const {positions, indices, limbs, sockets, dyeZones, restArmFirst} = await mesh('player')
+  const count = positions.length / 3
+  const limb = membership(limbs, count)
+  const dye = membership(dyeZones, count)
+  assert.deepEqual(Object.keys(dyeZones).sort(), Object.keys(zones).sort())
+  const expected = ['crown', 'face', 'chest', 'belt', 'back']
+  for (const side of ['left', 'right']) {
+    for (const joint of ['Shoulder', 'Elbow', 'Hip', 'Knee', 'ShoulderPatch']) {
+      const name = side + joint
+      expected.push(name)
+      assert.equal(Math.sign(sockets[name][0]), side === 'left' ? 1 : -1)
+    }
+  }
+  for (const name of expected) assert.ok(sockets[name].length === 3 && sockets[name].every(Number.isFinite))
+  assert.ok(restArmFirst > 0 && restArmFirst < indices.length && restArmFirst % 3 === 0)
+  const fixed = new Set(indices.slice(0, restArmFirst))
+  const rest = new Set(indices.slice(restArmFirst))
+  assert.ok([...fixed].some(i => limb[i] === 'leftArm' && dye[i] === 'gloves'))
+  assert.ok([...fixed].some(i => limb[i] === 'rightArm' && positions[3*i+1] > 1.3))
+  assert.ok([...fixed].every(i => limb[i] !== 'rightArm' || dye[i] !== 'gloves'))
+  assert.ok([...rest].every(i => !fixed.has(i) && limb[i] === 'rightArm' && positions[3*i] < 0))
+  for (const name of Object.keys(arms)) {
+    const arm = await mesh(name)
+    assert.deepEqual(arm.limbs, {rightArm: [[0, arm.positions.length / 3]]})
+    assert.deepEqual(Object.keys(arm.dyeZones).sort(), ['gloves', 'suit', 'trim'])
+    membership(arm.dyeZones, arm.positions.length / 3)
+  }
+})
+
+// Match an actual sampled point to the face underneath it, even on broad flat surfaces
+// where no triangle corner is near the pad. Allow 3 mm of soft glove compression.
+function hasContact(samples, surface, indices) {
+  const sub = (a,b) => [a[0]-b[0], a[1]-b[1], a[2]-b[2]]
+  const dot = (a,b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2]
+  const epsilon = .003
+  for (let i = 0; i < indices.length; i += 3) {
+    const a = surface[indices[i]], b = surface[indices[i+1]], c = surface[indices[i+2]]
+    const lo = a.map((n,j) => Math.min(n,b[j],c[j])-epsilon)
+    const hi = a.map((n,j) => Math.max(n,b[j],c[j])+epsilon)
+    const ab = sub(b,a), ac = sub(c,a)
+    const u = dot(ab,ab), v = dot(ab,ac), w = dot(ac,ac)
+    const determinant = u*w - v*v
+    if (determinant <= 0) continue
+    for (const p of samples) {
+      if (p[0]<lo[0] || p[0]>hi[0] || p[1]<lo[1] || p[1]>hi[1] || p[2]<lo[2] || p[2]>hi[2]) continue
+      const ap = sub(p,a)
+      const x = dot(ap,ab), y = dot(ap,ac)
+      const s = (w*x-v*y)/determinant, t = (u*y-v*x)/determinant
+      if (s >= 0 && t >= 0 && s+t <= 1 && dot(ap,ap)-s*x-t*y <= epsilon**2) return true
+    }
+  }
+  return false
+}
+
+test('the carried chair clears the right knee throughout the stride', async () => {
+  const player = await mesh('player'), chair = await mesh('chair')
+  // Hip and knee rotation are about X. A lateral gap survives every bend.
+  const leg = membership(player.limbs, player.positions.length / 3)
+  const knee = player.positions.filter((_,i,p) =>
+    i%3 === 0 && leg[i/3] === 'rightLeg' && Math.abs(p[i+1] - player.sockets.rightKnee[1]) < .10)
+  const feet = chair.positions.filter((_,i,p) => i%3 === 0 && p[i+1] < .4)
+  const innerFoot = grips.chair.origin[0] + Math.max(...feet) * grips.chair.scale
+  assert.ok(Math.min(...knee) - innerFoot > .01)
+})
+
+for (const [name, grip] of Object.entries({...grips, sprayEmpty: grips.spray})) {
+  test(`${name} touches the glove at its in-game scale and offset`, async () => {
+    const arm = await mesh(grip.mesh), item = await mesh(name)
+    const points = p => Array.from({length:p.length/3}, (_, i) => p.slice(i*3,i*3+3))
+    const glove = points(arm.positions)
+    const held = points(item.positions).map(v => v.map((n,j) => n*grip.scale+grip.origin[j]))
+    if (name === 'clock') {
+      for (const side of [-1,1]) {
+        const foot = held.filter(p => p[1] === grip.origin[1] && (p[0]-grip.origin[0])*side > 0)
+        assert.ok(hasContact(foot, glove, arm.indices), 'Both clock feet must sit on the palm')
+      }
+    } else {
+      assert.ok(hasContact(glove.filter(p => p[2] > .25), held, item.indices))
+    }
+  })
+}
