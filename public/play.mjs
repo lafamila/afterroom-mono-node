@@ -65,7 +65,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   function stop() {
     cancelAnimationFrame(frame)
     setAim(false)
-    resumeLook = fallbackLook = false
+    resumeLook = false
     document.exitPointerLock?.()
     audio.ambience(null)
     chat.hidden = true
@@ -129,6 +129,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (drawing && g.me.held?.remaining === 0) endStroke()
     camera.held = g.me.held
     game = g
+    if (fresh && !touch.matches && navigator.userActivation?.isActive && document.hasFocus()) lockMouse()
     $('room').hidden = !g.room.goal
     $('practice').hidden = !g.tutorial || g.room.goal
     $('practice').textContent = touch.matches
@@ -416,25 +417,15 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   }
   // Keep the mouse locked between clicks. Touch and pen use absolute canvas coordinates.
   let captured = false,
-    fallbackLook = false,
     resumeLook = false
   function lockMouse() {
     if (!active() || document.pointerLockElement === canvas) return
-    if (!canvas.requestPointerLock) {
-      fallbackLook = true
-      return
-    }
+    // An embedded browser may refuse pointer lock. Ordinary mouse motion
+    // on the game canvas is available even without the lock.
     try {
-      canvas.requestPointerLock()?.catch(() => {
-        fallbackLook = true
-      })
-    } catch {
-      fallbackLook = true
-    }
+      canvas.requestPointerLock?.()?.catch(() => {})
+    } catch {}
   }
-  document.addEventListener('pointerlockerror', () => {
-    fallbackLook = true
-  })
   dialog.addEventListener('close', () => {
     if (resumeLook && active()) lockMouse()
   })
@@ -442,7 +433,6 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     const wasCaptured = captured
     captured = document.pointerLockElement === canvas
     if (captured) {
-      fallbackLook = false
       resumeLook = true
     } else if (wasCaptured && active()) pause()
   })
@@ -574,16 +564,17 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     drawing = source
     if (!sampleCenter()) toast('가까운 벽을 조준하세요.')
   }
+  const fromTouch = event => event.sourceCapabilities?.firesTouchEvents
   canvas.onmousedown = (e) => {
-    if (!active() || e.button !== 0 || e.sourceCapabilities?.firesTouchEvents) return
-    if (!captured && (!fallbackLook || !aiming)) lockMouse()
+    if (!active() || e.button !== 0 || fromTouch(e)) return
+    if (!captured) lockMouse()
     if (camera.held?.kind === 'spray') beginSpray('mouse')
   }
   document.addEventListener('mouseup', (e) => {
     if (e.button === 0 && drawing === 'mouse') endStroke()
   })
   document.addEventListener('mousemove', (e) => {
-    if (!active() || !(captured || (fallbackLook && e.target === canvas))) return
+    if (!active() || fromTouch(e) || (!captured && e.target !== canvas)) return
     look(e.movementX * 0.0025, -e.movementY * 0.0025)
     if (drawing === 'mouse' || drawing === 'key') sampleCenter()
   })
@@ -620,7 +611,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
           setAim(!aiming)
           toast(aiming ? '그리기' : '둘러보기')
         } else interact('KeyR')
-      } else if (aiming && camera.held?.remaining) toast('가까운 벽을 터치하세요.')
+      } else if (aiming && camera.held?.remaining !== 0) toast('가까운 벽을 터치하세요.')
     }
     tap = null
   }

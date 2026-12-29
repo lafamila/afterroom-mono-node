@@ -52,14 +52,20 @@ async function firstStroke(p, observer, mobile, prefix) {
     assert.ok(res.ok(), await res.text())
     return (await res.json()).game
   }
-  const first = await press(() => (mobile ? p.touchscreen.tap(195, 422) : p.mouse.click(550, 360)))
+  // Mouse movement now changes the camera immediately, even before a click.
+  // Press at the current pointer position so the pre-aimed reticle stays on the wall.
+  const click = async () => {
+    await p.mouse.down()
+    await p.mouse.up()
+  }
+  const first = await press(mobile ? () => p.touchscreen.tap(195, 422) : click)
   assert.ok(first.me.held.remaining < 24)
   assert.equal(first.room.paint.length, 1)
   assert.deepEqual((await state(observer)).game.room.paint, first.room.paint)
   if (!mobile) {
     const key = await press(() => p.keyboard.press('r'))
     assert.equal(key.room.paint.length, 2)
-    const again = await press(() => p.mouse.click(550, 360))
+    const again = await press(click)
     assert.equal(again.room.paint.length, 3)
   }
   await shot(p, prefix + '-first')
@@ -144,6 +150,10 @@ try {
     await p.waitForSelector('canvas.painting')
     assert.equal((await state(p)).game.me.held.kind, 'spray')
     await firstStroke(p, observer, mobile, prefix)
+    if (!mobile) {
+      await p.mouse.move(550, 360)
+      await p.waitForTimeout(350)
+    }
     await aim(p)
     await aim(observer)
     await p.bringToFront()
