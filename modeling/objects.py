@@ -214,23 +214,37 @@ def chair():
     return m.finish()
 
 
-def cabinet():
-    m = Model('cabinet')
+def cabinet(opened=False):
+    m = Model('cabinetOpen' if opened else 'cabinet')
     m.box('4c5651', 0, .045, 0, .818, .09, .504, .011)
-    m.box('6a766b', 0, .739, -.024, .876, 1.322, .531, .016, steps=2)
-    m.box('35453f', 0, .733, .24, .807, 1.239, .024)
+    if opened:
+        # The case and top drawer are separate open shells. Leave the cavity empty for game props.
+        m.box('6a766b', 0, .555, -.024, .876, .954, .531, .016, steps=2)
+        m.box('35453f', 0, .579, .24, .807, .932, .024)
+        m.box('6a766b', 0, 1.367, -.024, .876, .066, .531, .016, steps=2)
+        m.box('35453f', 0, 1.183, -.276, .838, .313, .023)
+        for s in (-1, 1):
+            m.box('6a766b', s*.419, 1.185, -.024, .038, .333, .531, .009)
+            m.box('687565', s*.369, 1.152, .454, .024, .192, .49, .004)
+            m.box('a4a694', s*.382, 1.104, .458, .008, .021, .479)
+        m.box('626c5b', 0, 1.066, .454, .735, .022, .49, .004)
+        m.box('4a564b', 0, 1.152, .218, .736, .192, .018, .004)
+    else:
+        m.box('6a766b', 0, .739, -.024, .876, 1.322, .531, .016, steps=2)
+        m.box('35453f', 0, .733, .24, .807, 1.239, .024)
     for i in range(4):
         y = .276+i*.304
-        m.box('8b9885' if i != 2 else '87927d', 0, y, .259, .785, .288, .042, .009)
-        m.box('5a6357', 0, y+.044, .284, .215, .08, .011, .004)
-        m.box('ded1a7', 0, y+.044, .291, .18, .055, .004)
-        m.box('867758', -.018, y+.045, .294, .096+i*.008, .009, .002)
-        m.box('333d38', 0, y-.055, .284, .231, .056, .008, .003)
-        m.box('a7ab95', 0, y-.038, .302, .252, .031, .042, .005)
+        offset = .46 if opened and i == 3 else 0
+        m.box('8b9885' if i != 2 else '87927d', 0, y, .259+offset, .785, .288, .042, .009)
+        m.box('5a6357', 0, y+.044, .284+offset, .215, .08, .011, .004)
+        m.box('ded1a7', 0, y+.044, .291+offset, .18, .055, .004)
+        m.box('867758', -.018, y+.045, .294+offset, .096+i*.008, .009, .002)
+        m.box('333d38', 0, y-.055, .284+offset, .231, .056, .008, .003)
+        m.box('a7ab95', 0, y-.038, .302+offset, .252, .031, .042, .005)
         for s in (-1, 1):
-            m.disc('6c7266', s*.103, y-.04, .324, .005, .002, 8)
-    m.disc(NICKEL, .316, 1.243, .29, .028, .023)
-    m.box(INK, .316, 1.243, .302, .006, .027, .003)
+            m.disc('6c7266', s*.103, y-.04, .324+offset, .005, .002, 8)
+    m.disc(NICKEL, .316, 1.243, .29+offset, .028, .023)
+    m.box(INK, .316, 1.243, .302+offset, .006, .027, .003)
     return m.finish()
 
 
@@ -337,3 +351,85 @@ def spray():
     for i in (-1, 0, 1):
         m.box('f46b4b', 0, .429, i*.009-.005, .032, .002, .003)
     return m.finish()
+
+
+def phone():
+    """A direct-line rotary phone on its original walnut switchboard stand."""
+    m = Model('phone')
+    walnut, maple, lacquer = '673820', 'af7345', '894727'
+    cherry, red, wine = 'fb392c', 'd11f1a', '7c1414'
+    # Turned feet, lower shelf and the narrow telephone table.
+    for s in (-1, 1):
+        for t in (-1, 1):
+            x, z = s*.285, t*.208
+            m.cyl(BRASS, x, .018, z, .034, .036, .032, n=10)
+            m.cyl(walnut, x, .361, z, .032, .656, .045, n=10)
+            for y in (.113, .65, .713):
+                m.cyl(lacquer, x, y, z, .048, .027, n=10)
+            m.ball(lacquer, x, .683, z, .115, .073, .115)
+    m.box(walnut, 0, .139, 0, .626, .038, .46, .012)
+    m.box(maple, 0, .159, 0, .625, .011, .454, .004)
+    m.box(walnut, 0, .792, 0, .64, .154, .496, .009)
+    m.box(lacquer, 0, .794, .251, .582, .119, .019, .006)
+    m.box(maple, 0, .744, .262, .562, .008, .004)
+    for s in (-1, 1):
+        m.disc(BRASS, .248*s, .792, .262, .012, .008, 10)
+        for i in (-1, 0, 1):
+            m.box(walnut, .097*s, .79+.02*i, .262, .092, .008, .005)
+    m.disc('493925', 0, .822, .267, .029, .014)
+    m.disc(BRASS, 0, .822, .274, .023, .009)
+    m.disc('b9471f', 0, .822, .279, .014, .006)
+    m.box('42291e', 0, .867, 0, .696, .025, .551, .008)
+    m.box(lacquer, 0, .888, 0, .72, .044, .58, .013, steps=2)
+    m.box('d2904d', 0, .888, .29, .689, .007, .002)
+    # The rotary face pitches toward the caller. Layer the ivory finger holes over a dark annulus.
+    m.box(INK, 0, .921, 0, .419, .021, .409, .01)
+    m.box(red, 0, .957, 0, .446, .077, .424, .032, steps=3)
+    m.box('bc1815', 0, 1.016, -.092, .381, .144, .213, .044, steps=3)
+    angle = .465
+    origin = (0, 1.023, .047)
+    m.box(red, *origin, .409, .091, .319, .04, (angle, 0, 0), steps=3)
+    m.box(cherry, 0, 1.096, -.129, .414, .071, .126, .028, steps=2)
+
+    def dial(color, x, height, z, radius, thickness, segments):
+        m.cyl(color, x, origin[1]+height*cos(angle)-z*sin(angle),
+              origin[2]+height*sin(angle)+z*cos(angle), radius, thickness, n=segments, rot=(angle, 0, 0))
+
+    dial(wine, 0, .047, 0, .132, .014, 32)
+    dial('b99760', 0, .056, 0, .124, .012, 32)
+    dial('34271f', 0, .064, 0, .116, .012, 32)
+    for i in range(10):
+        a = i*tau / 11 + .15
+        x, z = .09*sin(a), -.09*cos(a)
+        dial(WHITE, x, .072, z, .018, .006, 10)
+        dial('382e26', x, .076, z, .0115, .004, 10)
+    dial(BRASS, 0, .071, 0, .057, .009, 24)
+    dial('f0dcb4', 0, .077, 0, .045, .006, 24)
+    dial('cb271a', 0, .081, 0, .017, .004, 12)
+    for s in (-1, 1):
+        m.box('a01614', s*.122, 1.123, -.118, .049, .07, .104, .018, steps=2)
+        m.cyl(INK, s*.122, 1.151, -.118, .019, .029, n=10)
+    # A single swept tube forms the cord, hanging over the front of the table.
+    points = [(-.268, 1.121, -.118), (-.315, 1.09, -.103), (-.327, 1.01, -.037),
+              (-.335, .933, .128), (-.335, .926, .25), (-.332, .913, .309)]
+    for i in range(89):
+        a = i*tau/8
+        points.append((-.315-.017*cos(a), .89-.39*i/88, .328+.017*sin(a)))
+    points.extend([(-.329, .46, .316), (-.31, .437, .311), (-.278, .43, .31),
+                   (-.251, .444, .307), (-.242, .473, .307), (-.244, .86, .314),
+                   (-.241, .908, .303), (-.238, .927, .279), (-.226, .944, .16),
+                   (-.196, .95, .145)])
+    m.cable('2b2221', points, .0065)
+    # The handset occupies the final, contiguous range of the game vertex buffer.
+    handset_start = len(m.points)
+    m.box(cherry, 0, 1.194, -.118, .398, .072, .089, .034, steps=3)
+    for s in (-1, 1):
+        m.ball(red, s*.195, 1.17, -.118, .155, .102, .115, (0, 0, -s*.39), power=.75, n=12)
+        rot = (0, 0, -s*.24)
+        m.cyl(cherry, s*.225, 1.141, -.118, .078, .077, .055, 20, rot)
+        m.cyl(wine, s*.215, 1.104, -.118, .082, .016, n=20, rot=rot)
+        m.cyl(red, s*.212, 1.09, -.118, .083, .018, n=20, rot=rot)
+        m.cyl('6f1a17', s*.208, 1.08, -.118, .053, .009, n=20, rot=rot)
+    obj = m.finish()
+    obj['handsetStart'] = handset_start
+    return obj

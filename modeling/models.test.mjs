@@ -3,10 +3,13 @@ import {readFile} from 'node:fs/promises'
 import {test} from 'node:test'
 import {kinds} from '../public/rules.mjs'
 
-for (const [name, spec] of Object.entries({...kinds, player: {height: 1.81}})) {
+async function mesh(name) {
+  return JSON.parse(await readFile(new URL(`../public/models/${name}.json`, import.meta.url), 'utf8'))
+}
+
+for (const [name, spec] of Object.entries({...kinds, cabinetOpen: kinds.cabinet, player: {height: 1.81}})) {
   test(`Blender mesh ${name} is ready for WebGL`, async () => {
-    const source = new URL(`../public/models/${name}.json`, import.meta.url)
-    const {positions: p, colors: c, indices, normals: n} = JSON.parse(await readFile(source, 'utf8'))
+    const {positions: p, colors: c, indices, normals: n} = await mesh(name)
     assert.equal(p.length % 3, 0)
     assert.equal(p.length, n.length)
     assert.equal(p.length, c.length)
@@ -36,3 +39,37 @@ for (const [name, spec] of Object.entries({...kinds, player: {height: 1.81}})) {
     }
   })
 }
+
+test('the ringing handset moves independently of its stand, cable and base', async () => {
+  const {positions: p, handsetFirst, indices} = await mesh('phone')
+  assert.ok(Number.isInteger(handsetFirst) && handsetFirst > 0 && handsetFirst < p.length / 3)
+  const handset = p.slice(handsetFirst * 3)
+  const y = handset.filter((_, i) => i % 3 === 1)
+  assert.ok(Math.min(...y) > 1.05)
+  assert.equal(Math.max(...y), 1.23)
+  for (let i = 0; i < indices.length; i += 3) {
+    const moving = indices[i] >= handsetFirst
+    assert.equal(indices[i + 1] >= handsetFirst, moving)
+    assert.equal(indices[i + 2] >= handsetFirst, moving)
+  }
+})
+
+test('the open drawer has a clear floor for every small object', async () => {
+  const {positions: p, indices} = await mesh('cabinetOpen')
+  // Project vertical rays through the exposed drawer and locate the first surface below them.
+  for (const x of [-.34, 0, .34]) for (const z of [.27, .475, .68]) {
+    let surface = -Infinity
+    for (let i = 0; i < indices.length; i += 3) {
+      const a = 3 * indices[i], b = 3 * indices[i + 1], c = 3 * indices[i + 2]
+      const ax = p[a]-p[c], az = p[a+2]-p[c+2], bx = p[b]-p[c], bz = p[b+2]-p[c+2]
+      const det = ax*bz - az*bx
+      if (Math.abs(det) < 1e-9) continue
+      const u = ((x-p[c])*bz - (z-p[c+2])*bx)/det
+      const v = (ax*(z-p[c+2]) - az*(x-p[c]))/det
+      if (u >= 0 && v >= 0 && u+v <= 1) {
+        surface = Math.max(surface, u*p[a+1] + v*p[b+1] + (1-u-v)*p[c+1])
+      }
+    }
+    assert.ok(Math.abs(surface - 1.077) < .0001, `Drawer obstructed at ${x}, ${z}`)
+  }
+})

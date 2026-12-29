@@ -1,5 +1,8 @@
 import { TextLayer } from './surfaces.mjs'
 
+// An 18 m tutorial hall can contain 36 ceiling panels plus prop lights.
+export const lightCapacity = 48
+
 // The shell is subdivided for per-vertex light evaluation. This keeps a room
 // with many lights inexpensive on mobile GPUs and avoids shadow-map passes.
 const vertex = `#version 300 es
@@ -13,10 +16,10 @@ uniform vec3 eye;
 uniform mat3 view;
 uniform vec2 lens;
 uniform vec4 pose;
-uniform vec4 state; // object scale, carried in first person, lamp power, stride
+uniform vec4 state; // scale, carry mode (-1: stowed note), active lamp/phone, stride
 uniform int count;
-uniform vec4 lamps[24];
-uniform vec3 hues[24];
+uniform vec4 lamps[${lightCapacity}];
+uniform vec3 hues[${lightCapacity}];
 uniform float time;
 
 out vec2 uv;
@@ -31,6 +34,12 @@ void main() {
   if (state.y > 1.5) {
     local.yz = mat2(.7648, .6442, -.6442, .7648) * local.yz;
   }
+  if (state.z > .5 && tex.x == 1. && tex.z == -1.) {
+    // Blender marks the receiver separately from the fixed cradle.
+    local.x += sin(time * 68.) * .012;
+    local.y += abs(sin(time * 46.)) * .015;
+    local.z += cos(time * 58.) * .005;
+  }
   if (state.w != 0.0 && local.y < .82) {
     float stride = sign(local.x) * state.w * (.82 - local.y);
     local.z += stride * .34;
@@ -38,7 +47,13 @@ void main() {
   }
   float c = cos(pose.w), s = sin(pose.w);
   mat3 rotation = mat3(c,0,-s, 0,1,0, s,0,c);
-  vec3 n = rotation * normal;
+  vec3 n = normal;
+  if (state.y < -.5) {
+    mat2 lean = mat2(.36236, .93204, -.93204, .36236);
+    local.yz = lean * local.yz;
+    n.yz = lean * n.yz;
+  }
+  n = rotation * n;
   vec3 world = rotation * (local * state.x) + pose.xyz;
   vec3 p = view * (world - eye);
   if (state.y > .5) {

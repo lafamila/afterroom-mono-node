@@ -2,18 +2,19 @@ import { kinds } from './rules.mjs'
 import { lensFor } from './walls.mjs'
 import { createSurfaces, TextLayer } from './graphics/surfaces.mjs'
 import { buildPaint, buildRoom, Material, Mesh, rgb, roomGeometryKey } from './graphics/architecture.mjs'
-import { program, upload } from './graphics/program.mjs'
+import { lightCapacity, program, upload } from './graphics/program.mjs'
 
 async function loadModel(name) {
   const response = await fetch('/models/' + name + '.json')
   if (!response.ok) throw new Error('모델을 불러오지 못했습니다. ' + name)
-  const { positions, normals, colors, indices } = await response.json()
+  const { positions, normals, colors, indices, handsetFirst } = await response.json()
   const vertices = new Float32Array(positions.length * 4)
   for (let p = 0; p < positions.length; p += 3) {
     const k = p * 4
     vertices.set(positions.slice(p, p + 3), k)
     vertices.set(normals.slice(p, p + 3), k + 3)
     vertices.set(colors.slice(p, p + 3), k + 6)
+    if (name === 'phone' && p / 3 >= handsetFirst) vertices[k + 9] = 1
     vertices[k + 11] = Material.plain
   }
   return { vertices, indices }
@@ -31,6 +32,7 @@ function flat(w, d, layer) {
   return mesh
 }
 
+const drawerSizes = { radio: .94, clock: 1, notebook: 1.16, spray: .9 }
 const carrySizes = { radio: .62, clock: .8, notebook: .93, chair: .38, spray: .85 }
 
 export async function createScene(canvas) {
@@ -39,7 +41,7 @@ export async function createScene(canvas) {
   const shader = program(gl)
   const u = shader.locations
   const meshes = {}
-  const load = Promise.all([...Object.keys(kinds), 'player'].map(async kind => {
+  const load = Promise.all([...Object.keys(kinds), 'player', 'cabinetOpen'].map(async kind => {
     meshes[kind] = upload(gl, await loadModel(kind))
   }))
   const surfaces = createSurfaces(gl)
@@ -48,6 +50,8 @@ export async function createScene(canvas) {
   meshes.dial = upload(gl, panel(.11, .217, .118, .227, .046, Material.lit, 0xffbb43))
   meshes.pilot = upload(gl, panel(.222, 1.69, .392, .046, .017, Material.lit, 0xa6ff68))
   meshes.alarm = upload(gl, panel(0, .235, .084, .05, .015, Material.lit, 0xff4321))
+  meshes.call = upload(gl, panel(0, .822, .288, .029, .029, Material.lit, 0xffdf79))
+  meshes.callGlow = upload(gl, panel(0, 0, 0, .64, .64, Material.glow, 0xff7822))
   meshes.aura = upload(gl, panel(0, 1.52, 0, 1.9, 1.6, Material.glow, 0x79481d))
   for (let i = 0; i < 16; i++) meshes['name' + i] = upload(gl, panel(0, 2, 0, 1.1, .22, TextLayer.names + i))
   await load
@@ -55,7 +59,7 @@ export async function createScene(canvas) {
   gl.enable(gl.DEPTH_TEST)
   gl.depthFunc(gl.LEQUAL)
   gl.clearColor(.12, .11, .07, 1)
-  const lamps = new Float32Array(24 * 4), hues = new Float32Array(24 * 3)
+  const lamps = new Float32Array(lightCapacity * 4), hues = new Float32Array(lightCapacity * 3)
   const motion = new Map()
   let current, shell, effects, lights, paint, paintKey
 
@@ -65,6 +69,17 @@ export async function createScene(canvas) {
   }
 
   function object(model) {
+    if (model.kind === 'cabinet' && model.open) {
+      meshes.cabinetOpen.draw()
+      if (model.content) {
+        const note = model.content.kind === 'notebook'
+        const x = model.x + .475 * Math.sin(model.yaw)
+        const z = model.z + .475 * Math.cos(model.yaw)
+        pose(x, note ? 1.255 : 1.078, z, model.yaw, drawerSizes[model.content.kind], note ? -1 : 0)
+        object(model.content)
+      }
+      return
+    }
     meshes[model.kind].draw()
     if (model.on) {
       if (model.kind === 'radio') meshes.dial.draw()
@@ -117,12 +132,16 @@ export async function createScene(canvas) {
     gl.uniform1f(u.time, timeSeconds)
     let count = 0
     function addLight(x, y, z, power, r, g, b) {
-      if (count >= 24) return
+      if (count >= lightCapacity) return
       lamps.set([x, y, z, power], count * 4)
       hues.set([r, g, b], count * 3)
       count++
     }
+    const pulse = (.5 + .5 * Math.cos(timeSeconds * 9.42)) ** 2
     for (const o of objects) {
+      if (o.kind === 'phone' && o.ringing) {
+        addLight(o.x + Math.sin(o.yaw) * .43, .95, o.z + Math.cos(o.yaw) * .43, .12 + pulse * 1.47, 1, .29, .045)
+      }
       if (!o.on) continue
       if (o.kind === 'lamp') addLight(o.x, 1.52, o.z, 1.42, 1, .58, .19)
       if (o.kind === 'fridge') addLight(o.x + Math.sin(o.yaw) * .62, 1.65, o.z + Math.cos(o.yaw) * .62, .36, .35, .83, .84)
@@ -142,6 +161,13 @@ export async function createScene(canvas) {
       const size = kinds[o.kind].radius
       pose(o.x, 0, o.z, o.yaw, Math.max(.41, size * 1.97))
       meshes.shadow.draw()
+      if (o.kind === 'phone') {
+        const c = Math.cos(o.yaw), s = Math.sin(o.yaw)
+        for (const dx of [-.285, .285]) for (const dz of [-.208, .208]) {
+          pose(o.x + c*dx + s*dz, 0, o.z - s*dx + c*dz, o.yaw, .21)
+          meshes.shadow.draw()
+        }
+      }
       if (o.kind === 'board') {
         for (const side of [-.789, .789]) {
           pose(o.x + side * Math.cos(o.yaw), 0, o.z - side * Math.sin(o.yaw), o.yaw, .42)
@@ -155,8 +181,10 @@ export async function createScene(canvas) {
     }
     gl.depthMask(true)
     for (const o of objects) {
-      pose(o.x, 0, o.z, o.yaw, 1, 0, o.on && o.kind === 'lamp')
+      const ringing = o.kind === 'phone' && o.ringing
+      pose(o.x, 0, o.z, o.yaw, 1, 0, ringing || (o.on && o.kind === 'lamp'))
       object(o)
+      if (ringing && pulse > .165) meshes.call.draw()
     }
     players.forEach((p, i) => {
       if (Math.hypot(camera.x - p.x, camera.z - p.z) < .36) return
@@ -180,9 +208,14 @@ export async function createScene(canvas) {
     gl.depthMask(false)
     pose()
     effects.draw()
-    for (const o of objects) if (o.kind === 'lamp' && o.on) {
-      pose(o.x - s * .25, 0, o.z + c * .25, -yaw)
-      meshes.aura.draw()
+    for (const o of objects) {
+      if (o.kind === 'lamp' && o.on) {
+        pose(o.x - s * .25, 0, o.z + c * .25, -yaw)
+        meshes.aura.draw()
+      } else if (o.kind === 'phone' && o.ringing && pulse > .165) {
+        pose(o.x + Math.sin(o.yaw) * .29, .822, o.z + Math.cos(o.yaw) * .29, -yaw, pulse)
+        meshes.callGlow.draw()
+      }
     }
     gl.depthMask(true)
     gl.disable(gl.BLEND)

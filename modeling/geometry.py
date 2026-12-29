@@ -86,6 +86,30 @@ class Model:
                            for c, size in zip(v.co, (w, h, d))])
         self.add(bm, color, (x, y, z), rot, True)
 
+    def cable(self, color, points, radius, sides=6):
+        """Sweep a continuous tube. Parallel transport keeps the cross-section untwisted."""
+        bm = bmesh.new()
+        path = list(map(Vector, points))
+        previous = None
+        for i, center in enumerate(path):
+            tangent = (path[min(i+1, len(path)-1)] - path[max(i-1, 0)]).normalized()
+            if previous is None:
+                u = tangent.orthogonal().normalized()
+            else:
+                u = old_tangent.rotation_difference(tangent) @ u
+            v = tangent.cross(u)
+            ring = [bm.verts.new(center + radius*(math.cos(a)*u + math.sin(a)*v))
+                    for a in (j * math.tau / sides for j in range(sides))]
+            if previous is not None:
+                for j in range(sides):
+                    bm.faces.new([previous[j-1], previous[j], ring[j], ring[j-1]])
+            else:
+                bm.faces.new(ring[::-1])
+            previous = ring
+            old_tangent = tangent
+        bm.faces.new(previous)
+        self.add(bm, color, ZERO, ZERO, smooth=True)
+
     def finish(self):
         mesh = bpy.data.meshes.new(self.name)
         mesh.from_pydata(self.points, [], self.faces)
@@ -118,6 +142,8 @@ def export(obj, directory):
         for i, loop in zip(triangle.vertices, triangle.loops):
             normal = rounded(TO_GAME @ mesh.corner_normals[loop].vector, 4)
             key = (i, normal, color)
+            if 'handsetStart' in obj and i >= obj['handsetStart'] and 'handsetFirst' not in data:
+                data['handsetFirst'] = len(cache)
             if key not in cache:
                 cache[key] = len(cache)
                 data['positions'].extend(rounded(TO_GAME @ mesh.vertices[i].co, 5))

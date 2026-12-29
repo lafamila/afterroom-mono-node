@@ -20,14 +20,15 @@ scene.name = 'Afterroom · Lost and found'
 models = [make() for make in (
     objects.board, objects.fridge, objects.lamp, objects.player, objects.cabinet,
     objects.chair, objects.radio, objects.notebook, objects.clock, objects.spray,
+    objects.phone, lambda: objects.cabinet(opened=True),
 )]
 
 # These display transforms are not exported. Each mesh has a bottom-centred origin.
 for model, x, depth, angle in zip(
         models,
-        (-2.61, -1.017, -.142, .82, 1.839, 2.956, -.805, -.008, .463, -1.312),
-        (-.783, -.702, -.59, -.49, -.629, -.118, .67, .832, .701, .856),
-        (8, 12, 0, -13, -18, -31, 12, -14, -16, -10)):
+        (-2.61, -1.017, -.142, .82, 1.839, 2.956, -.805, -.008, .463, -1.312, -2.105, 4.065),
+        (-.783, -.702, -.59, -.49, -.629, -.118, .67, .832, .701, .856, 1.055, -.307),
+        (8, 12, 0, -13, -18, -31, 12, -14, -16, -10, 13, -21)):
     model.location = (x, -depth, 0)
     model.rotation_euler.z = math.radians(angle)
 
@@ -55,8 +56,8 @@ for key, pos, energy, size, color in (
     place(key, light, pos)
 
 camera = bpy.data.cameras.new('Inventory')
-camera.type, camera.ortho_scale = 'ORTHO', 7.8
-scene.camera = place('Inventory', camera, (0, -11.1, 4.87), (0, 0, .87))
+camera.type, camera.ortho_scale = 'ORTHO', 9.15
+scene.camera = place('Inventory', camera, (.48, -11.1, 5.12), (.48, 0, .87))
 floor = bpy.data.meshes.new('Floor')
 floor.from_pydata([(-15, -15, 0), (15, -15, 0), (15, 15, 0), (-15, 15, 0)], [], [(0, 1, 2, 3)])
 floor.materials.append(geometry.surface('5b625e'))
@@ -65,7 +66,7 @@ studio.objects.link(bpy.data.objects.new('Floor', floor))
 scene.render.engine = 'CYCLES'
 scene.cycles.samples = 8
 scene.cycles.use_denoising = True
-scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1560, 684, 100
+scene.render.resolution_x, scene.render.resolution_y, scene.render.resolution_percentage = 1830, 708, 100
 scene.render.image_settings.file_format = 'PNG'
 scene.render.filepath = '//studio.png'
 bpy.context.preferences.filepaths.save_version = 0
