@@ -171,3 +171,33 @@ test('a drawer conceals the spent model, then exposes it without refilling when 
   use('take')
   assert.equal(a.held.remaining, 0)
 })
+
+test('the tutorial client can paint with a pre-meter server snapshot but never with an explicitly empty can', async () => {
+  const { createSprayer } = await import('../public/spray.mjs')
+  const g = new Game({ tutorial: true, minutes: 0 }, [{ id: 'a', name: '하늘' }], 1000)
+  const [p] = g.players
+  Object.assign(p, { x: 2.6, z: 1.4 })
+  g.act(p.id, { type: 'pickup', id: '0-spray' }, 1100)
+  Object.assign(p, { x: 8.7, z: 1.5, yaw: Math.PI / 2 })
+  const game = structuredClone(g.view(p.id, 1200))
+  delete game.me.held.remaining
+  const camera = { ...game.me, y: 1.59, pitch: 0 }
+  const packets = []
+  const spray = createSprayer(
+    { clientWidth: 1100, clientHeight: 720 },
+    camera,
+    { play() {} },
+    async (type, data) => packets.push({ type, ...data }),
+  )
+  assert.ok(spray.sample(game, 550, 360))
+  assert.equal(spray.preview(game.room).paint.length, 1)
+  spray.lift()
+  assert.equal(packets.length, 1)
+  g.act('a', packets[0], 1300)
+  assert.equal(g.view('a', 1300).room.paint.length, 1)
+  assert.equal(p.held.remaining, 23.96)
+  camera.held.remaining = 0
+  assert.equal(spray.sample(game, 550, 360), false)
+  spray.lift()
+  assert.equal(packets.length, 1)
+})

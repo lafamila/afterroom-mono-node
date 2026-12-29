@@ -1,6 +1,6 @@
 import { aimAtWall, wallPoint } from './walls.mjs'
 import { meterPaint } from './paint-budget.mjs'
-import { sprayReach } from './rules.mjs'
+import { sprayCapacity, sprayReach } from './rules.mjs'
 
 // Keep local strokes visible until the server returns the painted room.
 // Each packet repeats the previous endpoint so slow connections don't leave gaps.
@@ -46,7 +46,9 @@ export function createSprayer(canvas, camera, audio, send) {
   }
 
   function target(game, x, y) {
-    if (camera.held?.kind !== 'spray' || !camera.held.remaining) return false
+    // A server started before per-can metering omits remaining. Only an
+    // explicit zero means empty; the server still validates each stroke.
+    if (camera.held?.kind !== 'spray' || camera.held.remaining === 0) return false
     const { room, objects } = game
     const width = canvas.clientWidth,
       height = canvas.clientHeight
@@ -87,7 +89,7 @@ export function createSprayer(canvas, camera, audio, send) {
 
   function preview(room) {
     if (!pending.size || camera.held?.kind !== 'spray') return room
-    let remaining = camera.held.remaining
+    let remaining = camera.held.remaining ?? sprayCapacity
     const local = []
     for (const stroke of pending) {
       if (!remaining) break
