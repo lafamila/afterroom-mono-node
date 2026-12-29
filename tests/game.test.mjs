@@ -13,18 +13,18 @@ function game(options={}) {
 
 // Place an explorer within range, leaving the actual door and inventory
 // transitions to the server. Movement and floor connectivity are tested separately.
-function enter(g,p,idx) {
+function enter(g,p,idx,time=now) {
   const door=g.world.rooms[p.room].doors[idx]
   Object.assign(p,{x:door.x*.9,z:door.z*.9})
-  g.act(p.id,{type:'door',id:door.id},now)
+  g.act(p.id,{type:'door',id:door.id},time)
 }
 
-function follow(g,p) {
+function follow(g,p,time=now) {
   const {route,links}=g.world
   const next=route[route.indexOf(p.room)+1]
   const exits=links[p.room]
   const index=exits.findIndex(edge=>edge.to===next)
-  enter(g,p,(index+exits.length-(g.effect(p)==='redirect'?1:0))%exits.length)
+  enter(g,p,(index+exits.length-(g.effect(p)==='redirect'?1:0))%exits.length,time)
 }
 
 function approach(g,p,kind) {
@@ -84,15 +84,17 @@ test('room counts 5–30 have deterministic geometry, furniture, directed connec
   assert.ok(a.links.some((edges,id)=>edges.some(e=>!a.links[e.to].some(back=>back.to===id))))
 })
 
-test('every sampled door can be approached from spawn around the seeded furniture',()=>{
+test('every sampled door and its required object can be approached around the seeded furniture',()=>{
   for (const count of [5,8,12,20,30]) {
-    const {rooms,origins}=generate('시드-'+count,count)
+    const {rooms,origins,gates}=generate('시드-'+count,count)
     for (const room of rooms) {
       const objects=origins.filter(o=>o.room===room.id)
       const pending=new Set(room.doors)
+      const key=objects.find(o=>o.id===gates.get(room.id)?.item)
+      if(key) pending.add(key)
       const queue=[{x:0,z:1.5}], visited=new Set()
       for (const p of queue) {
-        for (const door of pending) if (reachable(room,p,door)) pending.delete(door)
+        for (const target of pending) if (reachable(room,p,target)) pending.delete(target)
         if (!pending.size) break
         for (const [dx,dz] of [[0,.25],[0,-.25],[.25,0],[-.25,0]]) {
           const next={x:p.x+dx,z:p.z+dz}
@@ -102,7 +104,7 @@ test('every sampled door can be approached from spawn around the seeded furnitur
           if (fits(room,objects,next)) queue.push(next)
         }
       }
-      assert.equal(pending.size,0,'door inaccessible in room '+room.id+' of '+count)
+      assert.equal(pending.size,0,'door or key inaccessible in room '+room.id+' of '+count)
     }
   }
 })
@@ -115,7 +117,7 @@ test('views never disclose routes, history, door labels or hidden effects',()=>{
   for(const {id} of members) {
     const v=g.view(id,now)
     assert.doesNotMatch(JSON.stringify(v),/"(links|route|clues|trail|effect|effects|interference|label|guide|to)":/)
-    assert.ok(v.room.doors.every(d=>Object.keys(d).sort().join()==='id,x,yaw,z'))
+    assert.ok(v.room.doors.every(d=>Object.keys(d).sort().join()===(d.locked?'id,locked,x,yaw,z':'id,x,yaw,z')))
   }
 })
 
@@ -178,7 +180,8 @@ test('two paths converge on opposite eras, with one-way object and message updat
   const read=(p,id)=>g.view(p.id,now).objects.find(o=>o.id===id)
   assert.equal(read(past,lamp).on,false)
   assert.equal(read(future,lamp).on,false)
-  assert.equal(g.view(future.id,now).events.at(-1).event,'toggleOff')
+  assert.ok(g.view(future.id,now).events.some(e=>e.event==='toggleOff'))
+  const pastEvents=g.view(past.id,now).events.slice()
   const id=approach(g,past,'notebook')
   g.act(past.id,{type:'write',id,text:'  B로 이동  '},now)
   assert.equal(read(future,id).text,'B로 이동')
@@ -186,7 +189,7 @@ test('two paths converge on opposite eras, with one-way object and message updat
   g.act(future.id,{type:'write',id,text:'C로 이동'},now)
   assert.equal(read(future,id).text,'C로 이동')
   assert.equal(read(past,id).text,'B로 이동')
-  assert.deepEqual(g.view(past.id,now).events,[])
+  assert.deepEqual(g.view(past.id,now).events,pastEvents)
   pickup(g,past,'notebook')
   assert.equal(read(future,id),undefined)
   Object.assign(past,{x:0,z:1.6,yaw:0})
@@ -335,26 +338,31 @@ test('goal restores the held item, has only a return door, and requires everyone
   const g=game(), [a,b]=g.players
   const id=pickup(g,a,'notebook')
   g.act(a.id,{type:'write',id,text:'원위치'},now)
+  let time=now
   const reachGoal=p=>{
-    for(let i=0;i<g.world.route.length-1;i++) follow(g,p)
+    for(let i=0;i<g.world.route.length-1;i++) {
+      const gate=g.closedGate(p)
+      if(gate?.type==='wait') time+=gate.delay
+      follow(g,p,time)
+    }
     assert.ok(g.world.rooms[p.room].goal)
   }
   reachGoal(a)
   assert.equal(g.result,null)
-  assert.equal(g.view(b.id,now).reached,1)
+  assert.equal(g.view(b.id,time).reached,1)
   assert.equal(a.held,null)
   const origin=g.world.origins.find(o=>o.id===id)
   assert.deepEqual(g.objects(b).find(o=>o.id===id),origin)
-  assert.equal(g.view(a.id,now).room.doors.length,1)
-  enter(g,a,0)
+  assert.equal(g.view(a.id,time).room.doors.length,1)
+  enter(g,a,0,time)
   assert.equal(a.room,0)
   assert.equal(a.past,false)
   reachGoal(b)
   assert.equal(g.result,null)
   reachGoal(a)
   assert.equal(g.result,'win')
-  assert.equal(g.ended,now)
-  assert.throws(()=>enter(g,a,0))
+  assert.equal(g.ended,time)
+  assert.throws(()=>enter(g,a,0,time))
 })
 
 test('deadline applies without any player input, while unlimited mode survives and restores items on leave',()=>{

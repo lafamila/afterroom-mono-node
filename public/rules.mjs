@@ -1,4 +1,5 @@
 export const kinds = {
+  spray: {name:'스프레이', radius:.12, height:.43, portable:true},
   lamp: {name:'스탠드', radius:.29, height:1.74, switchable:true},
   fridge: {name:'냉장고', radius:.55, height:1.96, switchable:true},
   radio: {name:'라디오', radius:.3, height:.4, switchable:true, portable:true},
@@ -38,4 +39,18 @@ export function reachable(room,p,target) {
     if (!fits(room,[],{x:p.x+(target.x-p.x)*i/10,z:p.z+(target.z-p.z)*i/10},0)) return false
   }
   return true
+}
+
+// Test the segment from the player's eye to the wall against the same
+// furniture footprint used by walking, taking the height of each item into account.
+export function sprayReach(origin,point,objects) {
+  const dx=point.x-origin.x, dy=point.y-origin.y, dz=point.z-origin.z
+  // A nearby wall stays drawable across the field of view, including oblique strokes.
+  if(Math.hypot(dx,dy,dz)>5.25) return false
+  const length2=dx*dx+dz*dz
+  return length2>0 && !objects.some(o=>{
+    const t=clamp(((o.x-origin.x)*dx+(o.z-origin.z)*dz)/length2,0,1)
+    const kind=kinds[o.kind]
+    return origin.y+dy*t<kind.height && Math.hypot(o.x-origin.x-t*dx,o.z-origin.z-t*dz)<kind.radius
+  })
 }

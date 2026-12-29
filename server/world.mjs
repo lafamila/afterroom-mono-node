@@ -48,6 +48,36 @@ function furnish(room,random) {
   return objects
 }
 
+// One condition per selected room. Waiting always reveals the forward door.
+// Portable keys only guard side routes, so a key in someone else's hands cannot strand a player.
+function doorRules(seed,route,rooms,links,origins) {
+  const draw=randomSource('doors/'+seed)
+  const pool=shuffle(route.slice(1,-1),draw)
+  const rules=new Map()
+  const pick=items=>items[draw(items.length)]
+  const sets=Math.ceil(pool.length/9)
+  for(let i=0;i<sets;i++) {
+    for(const type of ['wait','carry','use']) {
+      const id=pool.pop()
+      const doors=rooms[id].doors
+      const next=route[route.indexOf(id)+1]
+      const forward=doors[links[id].findIndex(edge=>edge.to===next)]
+      if(type==='wait') {
+        rules.set(id,{type,door:forward.id,delay:6000+1000*draw(5)})
+        continue
+      }
+      const items=origins.filter(o=>o.room===id)
+      const carry=type==='carry'
+      const choices=items.filter(o=>carry?kinds[o.kind].portable:kinds[o.kind].switchable&&!kinds[o.kind].portable)
+      const key=pick(carry||choices.length?choices:items.filter(o=>!kinds[o.kind].portable&&kinds[o.kind].writable))
+      if(!key) continue
+      const door=pick(carry?doors.filter(d=>d!==forward):doors)
+      rules.set(id,{type,door:door.id,item:key.id})
+    }
+  }
+  return rules
+}
+
 export function generate(seed,count) {
   const random=randomSource(seed)
   const route=[0,...shuffle(Array.from({length:count-2},(_,i)=>i+1),random),count-1]
@@ -85,5 +115,15 @@ export function generate(seed,count) {
   }
   const candidates=shuffle(route.slice(1,-1),randomSource('static/'+seed))
   const interference=new Set(candidates.slice(0,Math.ceil(candidates.length/4)))
-  return {rooms,links,origins,route,effects,interference}
+  const gates=doorRules(seed,route,rooms,links,origins)
+  // The clear strip by the entrance is outside the spawn slots and walking lane.
+  const paint=randomSource('spray/'+seed)
+  for(const id of route.slice(0,-1)) {
+    if(id!==0 && paint(5)!==0) continue
+    const item={id:id+'-spray',kind:'spray',room:id,x:1.03,z:1.05+paint(25)/100,
+      yaw:-Math.PI/2,on:false,text:'',owner:null}
+    origins.push(item)
+    effects.set(item.id,['shift','redirect','relay',null][paint(4)])
+  }
+  return {rooms,links,origins,route,effects,interference,gates}
 }

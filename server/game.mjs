@@ -1,5 +1,6 @@
 import { generate } from './world.mjs'
-import { distance, fits, kinds, reachable, speed, walk } from '../public/rules.mjs'
+import { distance, fits, kinds, reachable, speed, sprayReach, walk } from '../public/rules.mjs'
+import { wallHit, wallPoint } from '../public/walls.mjs'
 
 export function requireRule(ok,message,status=400) {
   if (!ok) throw Object.assign(new Error(message),{status})
@@ -7,7 +8,6 @@ export function requireRule(ok,message,status=400) {
 
 const spawn = (i=1) => ({x:(i%3-1)*.62,z:1.6+Math.floor(i/3)*.64,yaw:0})
 const clean = (value,max) => typeof value==='string' ? value.trim().slice(0,max) : ''
-const location = (p) => ({x:p.x,z:p.z,room:p.room,past:p.past})
 
 const graphemes = new Intl.Segmenter('ko', {granularity:'grapheme'})
 
@@ -34,9 +34,11 @@ export class Game {
     this.deadline=settings.minutes ? now+settings.minutes*60000 : null
     this.players=members.map(({id,name},i)=>({
       id,name,...spawn(i),
-      room:0,past:false,held:null,lastMove:now,budget:.2,chat:[],events:[]
+      room:0,past:false,held:null,stillSince:now,lastMove:now,budget:.2,chat:[],events:[]
     }))
     this.layers=[structuredClone(this.world.origins),structuredClone(this.world.origins)]
+    this.opened=[new Set(),new Set()]
+    this.paint=[new Map(),new Map()]
     this.serial=0
     this.result=null
   }
@@ -49,7 +51,35 @@ export class Game {
     if (this.result) return
     if(this.deadline && now>=this.deadline) this.result='timeout'
     else if(this.players.length && this.players.every(p=>this.world.rooms[p.room].goal)) this.result='win'
-    if (this.result) this.ended=this.result==='timeout'?this.deadline:now
+    if (this.result) {
+      this.ended=this.result==='timeout'?this.deadline:now
+      return
+    }
+    for (const p of this.players) {
+      const gate=this.closedGate(p)
+      if(gate?.type==='wait' && now-p.stillSince>=gate.delay) this.unlock(p,gate,now)
+    }
+  }
+
+  closedGate(p) {
+    const gate=this.world.gates.get(p.room)
+    if(gate&&!this.opened[+p.past].has(gate.door)) return gate
+  }
+
+  sound(listener,event,source,now) {
+    listener.events.push({id:++this.serial,event,kind:source.kind,x:source.x,z:source.z,until:now+1200})
+    listener.events=listener.events.slice(-8)
+  }
+
+  unlock(p,gate,now) {
+    const door=this.world.rooms[p.room].doors.find(d=>d.id===gate.door)
+    for(const layer of p.past?[1,0]:[0]) {
+      if(this.opened[layer].has(door.id)) continue
+      this.opened[layer].add(door.id)
+      for(const listener of this.players) {
+        if(listener.room===p.room&&+listener.past===layer) this.sound(listener,'unlock',door,now)
+      }
+    }
   }
 
   remove(id,now) {
@@ -71,8 +101,7 @@ export class Game {
     if (p.past) Object.assign(future,patch)
     for (const other of this.players) {
       if(other===p || other.room!==p.room || (!p.past && other.past)) continue
-      other.events.push({id:++this.serial,event,kind:item.kind,...location(p),until:now+1200})
-      other.events=other.events.slice(-8)
+      this.sound(other,event,{x:p.x,z:p.z,kind:item.kind},now)
     }
   }
 
@@ -84,11 +113,20 @@ export class Game {
 
   enter(p,id,now) {
     const room=this.world.rooms[p.room]
-    const idx=room.doors.findIndex(d=>d.id===id)
+    const gate=this.closedGate(p)
+    const idx=room.doors.findIndex(d=>d.id===id&&!(gate?.type==='wait'&&gate.door===d.id))
     requireRule(idx>=0&&reachable(room,p,room.doors[idx]),'문 앞으로 다가가세요.')
+    requireRule(gate?.door!==id,'문을 열 수 없습니다.')
     const edges=this.world.links[p.room]
     const effect=this.effect(p)
-    const edge=edges[effect==='redirect' ? (idx+1)%edges.length : idx]
+    let exit=idx
+    if(effect==='redirect') {
+      do { exit=(exit+1)%edges.length } while(room.doors[exit].id===gate?.door)
+    }
+    const edge=edges[exit]
+    for(const other of this.players) {
+      if(other!==p&&other.room===p.room&&other.past===p.past) this.sound(other,'door',room.doors[idx],now)
+    }
     const dest=this.world.rooms[edge.to]
     const past=!dest.goal&&!room.goal&&(effect==='shift' ? !edge.past : edge.past)
     if (p.held && dest.goal) this.restore(p.held.id)
@@ -97,7 +135,7 @@ export class Game {
     const objects=this.objects(arrival)
     const slot=[1,0,2,4,3,5].map(spawn).find(pos=>
       fits(dest,objects,pos)&&nearby.every(v=>distance(v,pos)>.55))
-    Object.assign(p,slot??spawn(),arrival)
+    Object.assign(p,slot??spawn(),arrival,{stillSince:now,events:[]})
     if (p.held) {
       const carried=this.layers[+past].find(o=>o.id===p.held.id)
       Object.assign(carried,p.held)
@@ -126,7 +164,9 @@ export class Game {
       const available=Math.min(.45,p.budget+(now-p.lastMove)/1000)
       const seconds=Math.hypot(a.dx,a.dz)/speed(a.run)
       const scale=seconds>available?available/seconds:1
+      const {x,z}=p
       walk(room,objects,p,a.dx*scale,a.dz*scale)
+      if(p.x!==x||p.z!==z) p.stillSince=now
       p.yaw=a.yaw%(2*Math.PI)
       p.lastMove=now
       p.budget=Math.max(0,available-seconds)
@@ -150,6 +190,7 @@ export class Game {
       return
     }
     if(a.type==='door') return this.enter(p,a.id,now)
+    if(a.type==='spray') return this.spray(p,a,now)
     if(a.type==='drop') {
       const item=p.held
       requireRule(item,'든 물건이 없습니다.')
@@ -177,19 +218,68 @@ export class Game {
       this.change(p,item,{on:!item.on},now,item.on?'toggleOff':'toggleOn')
     } else if(a.type==='write'&&kind.writable) {
       this.change(p,item,{text:clean(a.text,240)},now,'write')
-    } else requireRule(false,'할 수 없는 행동입니다.')
+    } else requireRule(a.type==='read'&&kind.writable,'할 수 없는 행동입니다.')
+
+    const gate=this.closedGate(p)
+    if(gate?.item===item.id && (gate.type==='carry'?p.held===item:gate.type==='use')) {
+      this.unlock(p,gate,now)
+    }
+  }
+
+  visibleRoom(p) {
+    const room=this.world.rooms[p.room]
+    const gate=this.closedGate(p)
+    const doors=room.doors.flatMap(d=>{
+      if(d.id!==gate?.door) return [d]
+      return gate.type==='wait'?[]:[{...d,locked:true}]
+    })
+    return {...room,doors}
+  }
+
+  spray(p,{room,wall,points},now) {
+    requireRule(p.held?.kind==='spray'&&room===p.room,'스프레이를 들고 있어야 합니다.')
+    requireRule(Array.isArray(points)&&points.length>0&&points.length<=32,'잘못된 선입니다.')
+    const visible=this.visibleRoom(p)
+    const origin={x:p.x,y:1.59,z:p.z}
+    const objects=this.objects(p)
+    let previous
+    for(const pair of points) {
+      requireRule(Array.isArray(pair)&&pair.length===2,'잘못된 좌표입니다.')
+      const point=wallPoint(visible,wall,pair[0],pair[1])
+      requireRule(point&&sprayReach(origin,point,objects),'벽에 가까이 다가가세요.')
+      const direction={x:point.x-origin.x,y:point.y-origin.y,z:point.z-origin.z}
+      requireRule(wallHit(visible,origin,direction)?.wall===wall,'가려진 벽입니다.')
+      if(previous) requireRule(Math.hypot(point.x-previous.x,point.y-previous.y,point.z-previous.z)<=.25,'선이 끊겼습니다.')
+      previous=point
+    }
+    for(const index of p.past?[1,0]:[0]) {
+      const layer=this.paint[index]
+      const mural=layer.get(room)??{strokes:[],size:0}
+      mural.strokes.push({wall,points})
+      mural.size+=points.length
+      while(mural.size>1536) mural.size-=mural.strokes.shift().points.length
+      mural.version=++this.serial
+      layer.set(room,mural)
+    }
+    if(!p.lastSpray || now-p.lastSpray>=120) {
+      p.lastSpray=now
+      for(const other of this.players) {
+        if(other!==p&&other.room===p.room&&(p.past||!other.past)) this.sound(other,'spray',p,now)
+      }
+    }
   }
 
   view(id,now) {
     this.check(now)
     const me=this.players.find(p=>p.id===id)
     const {rooms}=this.world
+    const mural=this.paint[+me.past].get(me.room)
     me.chat=me.chat.filter(m=>m.until>now)
     me.events=me.events.filter(m=>m.until>now)
     return {
       started:this.started,deadline:this.deadline,result:this.result,ended:this.ended,
       reached:this.players.filter(p=>rooms[p.room].goal).length,
-      room:{...rooms[me.room],past:me.past},me:{...location(me),yaw:me.yaw,held:me.held},
+      room:{...this.visibleRoom(me),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{x:me.x,z:me.z,yaw:me.yaw,held:me.held},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
         .map(p=>({id:p.id,name:p.name,x:p.x,z:p.z,yaw:p.yaw,held:p.held})),
       objects:this.objects(me),chat:me.chat,events:me.events
