@@ -1,0 +1,129 @@
+"""Build a Blender mesh from parts in game coordinates and export indexed triangles."""
+import json
+import math
+
+import bmesh
+import bpy
+from mathutils import Euler, Matrix, Vector
+
+TO_BLENDER = Matrix(((1, 0, 0), (0, 0, -1), (0, 1, 0)))
+TO_GAME = TO_BLENDER.transposed()
+FRONT = (math.pi * .5, 0, 0)
+ZERO = (0, 0, 0)
+
+
+def rgb(color):
+    return [int(color[i:i+2], 16) / 255 for i in (0, 2, 4)]
+
+
+def surface(color):
+    if color not in bpy.data.materials:
+        mat = bpy.data.materials.new(color)
+        linear = [v / 12.92 if v <= .04045 else ((v + .055) / 1.055)**2.4 for v in rgb(color)]
+        mat.diffuse_color = (*linear, 1)
+        mat.use_nodes = True
+        shader = mat.node_tree.nodes['Principled BSDF']
+        shader.inputs['Base Color'].default_value = (*linear, 1)
+        shader.inputs['Roughness'].default_value = .48
+    return bpy.data.materials[color]
+
+
+class Model:
+    def __init__(self, name):
+        self.name = name
+        self.points = []
+        self.faces = []
+        self.materials = []
+        self.slots = []
+        self.smooth = []
+
+    def add(self, bm, color, pos, rotation, smooth=False):
+        if color not in self.slots:
+            self.slots.append(color)
+        bm.normal_update()
+        bm.verts.index_update()
+        offset = len(self.points)
+        rot = Euler(rotation, 'XYZ').to_matrix()
+        self.points.extend(tuple(TO_BLENDER @ (Vector(pos) + rot @ v.co)) for v in bm.verts)
+        for f in bm.faces:
+            self.faces.append(tuple(offset + v.index for v in f.verts))
+            self.materials.append(self.slots.index(color))
+            self.smooth.append(smooth is True or (smooth == 'sides' and abs(f.normal.y) < .999))
+        bm.free()
+
+    def box(self, color, x, y, z, w, h, d, bevel=0, rot=ZERO, steps=1):
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1)
+        bmesh.ops.scale(bm, vec=Vector((w, h, d)), verts=list(bm.verts))
+        if bevel:
+            bm.normal_update()
+            bmesh.ops.bevel(bm, geom=list(bm.edges), affect='EDGES', segments=steps, profile=.5,
+                            offset=min(bevel, min(w, h, d) * .48), clamp_overlap=True)
+        self.add(bm, color, (x, y, z), rot)
+
+    def cyl(self, color, x, y, z, r, h, top=None, n=12, rot=ZERO):
+        bm = bmesh.new()
+        bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=n,
+                              radius1=r, radius2=r if top is None else top, depth=h,
+                              matrix=Matrix.Rotation(-math.pi * .5, 4, 'X'))
+        self.add(bm, color, (x, y, z), rot, 'sides')
+
+    def disc(self, color, x, y, z, r, h, n=16):
+        self.cyl(color, x, y, z, r, h, n=n, rot=FRONT)
+
+    def rod(self, color, a, b, r, end=None, n=8):
+        v = Vector(b) - Vector(a)
+        rot = Vector((0, 1, 0)).rotation_difference(v.normalized()).to_euler()
+        self.cyl(color, *((Vector(a) + Vector(b)) / 2), r, v.length, top=end, n=n, rot=rot)
+
+    def ball(self, color, x, y, z, w, h, d, rot=ZERO, power=1, n=10):
+        """Ellipsoid given full dimensions. Lower powers create padded, boxy forms."""
+        bm = bmesh.new()
+        bmesh.ops.create_uvsphere(bm, u_segments=n, v_segments=max(6, n // 2), radius=1,
+                                  matrix=Matrix.Rotation(-math.pi * .5, 4, 'X'))
+        for v in bm.verts:
+            v.co = Vector([math.copysign(abs(c) ** power, c) * size / 2
+                           for c, size in zip(v.co, (w, h, d))])
+        self.add(bm, color, (x, y, z), rot, True)
+
+    def finish(self):
+        mesh = bpy.data.meshes.new(self.name)
+        mesh.from_pydata(self.points, [], self.faces)
+        for color in self.slots:
+            mesh.materials.append(surface(color))
+        mesh.polygons.foreach_set('material_index', self.materials)
+        mesh.polygons.foreach_set('use_smooth', self.smooth)
+        mesh.update()
+        if mesh.validate():
+            raise RuntimeError(f'Invalid geometry: {self.name}')
+        obj = bpy.data.objects.new(self.name, mesh)
+        bpy.context.scene.collection.objects.link(obj)
+        obj.asset_mark()
+        return obj
+
+
+def rounded(values, precision):
+    return tuple(int(v) if v.is_integer() else v for v in (round(c, precision) for c in values))
+
+
+def export(obj, directory):
+    # Split vertices only for hard edges and changes of paint color.
+    mesh = obj.data
+    mesh.calc_loop_triangles()
+    colors = [rounded(rgb(m.name), 3) for m in mesh.materials]
+    cache = {}
+    data = {'positions': [], 'normals': [], 'colors': [], 'indices': []}
+    for triangle in mesh.loop_triangles:
+        color = colors[triangle.material_index]
+        for i, loop in zip(triangle.vertices, triangle.loops):
+            normal = rounded(TO_GAME @ mesh.corner_normals[loop].vector, 4)
+            key = (i, normal, color)
+            if key not in cache:
+                cache[key] = len(cache)
+                data['positions'].extend(rounded(TO_GAME @ mesh.vertices[i].co, 5))
+                data['normals'].extend(normal)
+                data['colors'].extend(color)
+            data['indices'].append(cache[key])
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / (obj.name + '.json')).write_text(json.dumps(data, separators=(',', ':'), allow_nan=False))
+    print(f'{obj.name}: {len(cache)} vertices, {len(mesh.loop_triangles)} triangles')

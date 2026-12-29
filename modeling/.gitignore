@@ -1,0 +1,4 @@
+.omx/
+.staging-*/
+*.blend1
+__pycache__/

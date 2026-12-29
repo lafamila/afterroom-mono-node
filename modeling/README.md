@@ -1,0 +1,27 @@
+# Afterroom 소품 제작
+
+![칠판, 냉장고, 스탠드, 탐사원, 서류함, 의자, 라디오, 수첩, 자명종의 Blender 렌더](studio.png)
+
+[Afterroom.blend](Afterroom.blend)에 각 소품을 독립 메시로 담았다. Asset Browser에서 꺼내 쓰거나 F12로 전체 장면을 렌더할 수 있다. 게임은 [public/models](../public/models) 아래의 JSON 파일만 읽는다. Blender와 Python은 모델을 다시 만들 때만 필요하다.
+
+## Blender MCP로 다시 만들기
+
+Blender 5.0.1, Python 3.13, MCP for Blender 2.7.0으로 확인했다. 아래 명령을 게임 저장소에서 실행한다. Blender는 `BLENDER_BIN`, PATH의 `blender`, macOS 응용 프로그램 폴더 순으로 찾는다. **재생성하면 기존 .blend, studio.png, JSON 파일을 덮어쓴다.** 직접 편집한 사본은 먼저 별도로 저장한다.
+
+```sh
+python3.13 -m venv /tmp/afterroom-models
+/tmp/afterroom-models/bin/python -m pip install mcp-for-blender==2.7.0
+/tmp/afterroom-models/bin/python -B modeling/mcp_build.py
+node --test modeling/models.test.mjs
+```
+
+기존 워크스페이스에서 같은 버전을 사용한다면 위 첫 세 줄을 `../.dev/puff-rush/mcp-env/bin/python -B modeling/mcp_build.py`로 대체할 수 있다.
+
+[mcp_build.py](mcp_build.py)는 임시 프로필로 Blender를 백그라운드 실행한다. 표준 입출력으로 연결한 MCP 클라이언트에서 `execute_blender_code`를 호출하면 [headless_addon.py](headless_addon.py)가 내장 애드온으로 [build.py](build.py)를 실행한다. 이 어댑터는 루프백 임시 포트에서 지정된 프로젝트 빌드와 상태 조회만 허용한다. 사용자 프로필에 애드온을 설치하지 않는다.
+
+## 메시 계약
+
+- [objects.py](objects.py)에서 물체를 조립하고 [geometry.py](geometry.py)에서 Blender 메시와 WebGL 데이터를 만든다. 쇼케이스 위치와 카메라 회전은 웹 메시에서 제외한다.
+- 물체의 바닥 중심을 원점으로 두고 미터 단위를 쓴다. 위는 +Y, 정면은 +Z다. `positions`와 `normals`는 XYZ, `colors`는 0~1 사이의 sRGB를 RGB 순으로 나열한다. `indices`는 삼각형마다 반시계 방향 정점 인덱스 3개를 쓴다.
+- 칠판 필기면 중앙은 (0, 1.30, 0.038), 여백을 제외한 면적은 1.58 × 0.95m다. 스탠드 갓의 중심 높이는 1.52m다.
+- [models.test.mjs](models.test.mjs)는 게임에 등록된 소품과 캐릭터의 바닥 높이, 상호작용 높이, 색상, 법선, 인덱스와 삼각형 방향을 확인한다.
