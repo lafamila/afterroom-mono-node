@@ -1,5 +1,5 @@
 import { generate, packedEffect, tutorialWorld } from './world.mjs'
-import { canWrite, distance, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
+import { canWrite, distance, doorRattleSeconds, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
 import { meterPaint } from '../public/paint-budget.mjs'
 import { paintHit, paintPoint } from '../public/walls.mjs'
 
@@ -80,7 +80,9 @@ export class Game {
   }
 
   sound(listener,event,source,now) {
-    listener.events.push({id:++this.serial,event,kind:source.kind,x:source.x,z:source.z,until:now+1200})
+    const sound={id:++this.serial,event,kind:source.kind,x:source.x,z:source.z,until:now+1200}
+    if(event==='locked') sound.doorId=source.id
+    listener.events.push(sound)
     listener.events=listener.events.slice(-8)
   }
 
@@ -174,16 +176,26 @@ export class Game {
     return sources
   }
 
-  enter(p,id,now) {
+  tryDoor(p,id,now,rattle) {
     const room=this.world.rooms[p.room]
     const gate=this.closedGate(p,g=>g.door===id)
     const idx=room.doors.findIndex(d=>d.id===id)
-    requireRule(idx>=0&&!gate?.hidden&&reachable(room,p,room.doors[idx]),'문 앞으로 다가가세요.')
-    requireRule(!gate,'문을 열 수 없습니다.')
-    const {room:roomId,past,exit}=this.destination(p,idx)
-    for(const other of this.players) {
-      if(other!==p&&other.room===p.room&&other.past===p.past) this.sound(other,'door',room.doors[idx],now)
+    const door=room.doors[idx]
+    const near=door&&!gate?.hidden&&reachable(room,p,door)
+    if(rattle) {
+      // An unlock can arrive between the local press and this request. Never
+      // turn the late sound event into a traversal.
+      if(!near||!gate||now<(p.rattleUntil??0)) return
+      p.rattleUntil=now+doorRattleSeconds*1000
+    } else {
+      requireRule(near,'문 앞으로 다가가세요.')
+      requireRule(!gate,'문을 열 수 없습니다.')
     }
+    for(const other of this.players) {
+      if(other!==p&&other.room===p.room&&other.past===p.past) this.sound(other,rattle?'locked':'door',door,now)
+    }
+    if(rattle) return
+    const {room:roomId,past,exit}=this.destination(p,idx)
     const dest=this.world.rooms[roomId]
     if(dest.goal&&p.held&&!smallItems.includes(p.held.kind)) this.restore(p.held.id)
     const arrival={room:dest.id,past}
@@ -274,7 +286,7 @@ export class Game {
       return
     }
     if(a.type==='teleport') return this.teleport(p,a,now)
-    if(a.type==='door') return this.enter(p,a.id,now)
+    if(a.type==='door'||a.type==='rattle') return this.tryDoor(p,a.id,now,a.type==='rattle')
     if(a.type==='spray') return this.spray(p,a,now)
     if(a.type==='deploy') {
       const kind=Number.isInteger(a.slot)?p.bag[a.slot]:null

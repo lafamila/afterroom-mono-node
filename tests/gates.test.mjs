@@ -238,6 +238,33 @@ test('moving between rooms clears stale effects and sends the door sound only to
   assert.deepEqual(g.view(listener.id, start + 1250).events, [])
 })
 
+test('only a nearby attempt on a visible lock rattles the handle for others in the same era', () => {
+  const g = game('alpha', 8, 4), [actor, listener, past, far] = g.players
+  const { door, gate } = visitGate(g, 'use')
+  past.past = true
+  far.room = 0
+  const room = actor.room
+  const tryDoor = (ms) => g.act(actor.id, { type: 'rattle', id: door.id }, start + ms)
+  tryDoor(0)
+  assert.deepEqual(listener.events, [])
+  at(actor, door)
+  tryDoor(10)
+  tryDoor(60)
+  assert.equal(listener.events.length, 1)
+  assert.equal(listener.events[0].event, 'locked')
+  assert.equal(listener.events[0].doorId, door.id)
+  for (const p of [actor, past, far]) assert.deepEqual(p.events, [])
+  assert.equal(actor.room, room)
+  assert.equal(g.closedGate(actor), gate)
+  g.unlock(actor, gate, start + 100)
+  tryDoor(600)
+  assert.deepEqual(listener.events.map(e => e.event), ['locked', 'unlock'])
+  assert.equal(actor.room, room, 'a delayed attempt must never take an unlocked door')
+  const { door: hidden } = visitGate(g, 'wait')
+  interact(g, actor, hidden, 'rattle', start + 700)
+  assert.deepEqual(listener.events.map(e => e.event), ['locked', 'unlock'])
+})
+
 test('a solo explorer can complete every room count without carrying a side-route key', () => {
   for (let count = 5; count <= 30; count++) {
     const g = game('solo-' + count, count, 1), [p] = g.players

@@ -1,4 +1,4 @@
-import { kinds } from './rules.mjs'
+import { doorRattleSeconds, kinds } from './rules.mjs'
 import { lensFor } from './walls.mjs'
 import { createSurfaces, TextLayer } from './graphics/surfaces.mjs'
 import { buildPaint, buildRoom, Material, Mesh, rgb, roomGeometryKey } from './graphics/architecture.mjs'
@@ -37,10 +37,9 @@ function flat(w, d, layer) {
 const drawerSizes = { mobile: 1.1, chalk: 1.2, radio: .94, clock: 1, notebook: 1.16, spray: .9 }
 const carrySizes = { mobile: 1, chalk: .9, radio: .62, clock: .8, notebook: .93, chair: .38, spray: .85 }
 
-const attemptDuration = .46
 export function handlePress(elapsed) {
   // Match the bolt, rattle and spring contacts in Foley's locked sound.
-  if (elapsed <= 0 || elapsed >= attemptDuration) return 0
+  if (elapsed <= 0 || elapsed >= doorRattleSeconds) return 0
   if (elapsed <= .1) return Math.sin(elapsed * 5 * Math.PI)
   if (elapsed < .3) return 1 - .12 * Math.sin((elapsed - .1) * 15 * Math.PI) ** 2
   if (elapsed < .38) return Math.cos((elapsed - .3) / .08 * Math.PI / 2)
@@ -78,7 +77,7 @@ export async function createScene(canvas) {
 
   function tryLockedDoor(id, at = performance.now() / 1000) {
     const handle = handles.find(h => h.id === id)
-    if (!handle?.locked || at - (handle.pressedAt ?? -Infinity) < attemptDuration) return false
+    if (!handle?.locked || at - (handle.pressedAt ?? -Infinity) < doorRattleSeconds) return false
     handle.pressedAt = at
     return true
   }

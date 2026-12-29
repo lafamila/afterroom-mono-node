@@ -14,6 +14,7 @@ export const kinds = {
 }
 export const smallItems = ['spray','notebook','clock','radio','chalk','mobile']
 export const sprayCapacity = 12
+export const doorRattleSeconds = .46
 export const canWrite = (item, held) => kinds[item.kind].writable && (item.kind!=='board'||held?.kind==='chalk')
 export const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)
 export const clamp = (x,min,max) => Math.max(min,Math.min(max,x))

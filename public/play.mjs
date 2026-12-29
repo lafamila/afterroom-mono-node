@@ -186,6 +186,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     for (const e of g.events)
       if (e.id > eventId) {
         eventId = e.id
+        if (e.event === 'locked' && !scene?.tryLockedDoor(e.doorId)) continue
         const pan = ((e.x - camera.x) * Math.cos(camera.yaw) + (e.z - camera.z) * Math.sin(camera.yaw)) / 5
         audio.play(e.event, e.kind, clamp(pan, -1, 1), Math.min(1, 2 / (1 + distance(e, camera))))
       }
@@ -535,7 +536,13 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     }
     if ((code === 'KeyE' || code === 'KeyR') && !useLabel(item)) return
     if (item.locked) {
-      if (scene.tryLockedDoor(item.id)) audio.play('locked')
+      if (!scene.tryLockedDoor(item.id)) return
+      audio.play('locked')
+      if (game.players.length) {
+        if (pending) await pending
+        await flush()
+        if (active()) await send('rattle', { id: item.id })
+      }
       return
     }
     if (item.kind === 'mobile' && (code === 'KeyR' || code === 'KeyE')) return useMobile(item)
