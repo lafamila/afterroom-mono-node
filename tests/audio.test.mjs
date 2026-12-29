@@ -10,6 +10,7 @@ test('game controls are safe before a gesture or without Web Audio', () => {
   sound.setMuted(true)
   sound.unlock()
   sound.play('unlock')
+  sound.play('lock')
   sound.play('locked')
   sound.play('door')
   sound.play('spray', 'spray')
@@ -154,6 +155,8 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       }
     })
     shots.unlock = await render(s => s.play('unlock', 'door', .68))
+    shots.lock = await render(s => s.play('lock'))
+    shots.farLock = await render(s => s.play('lock', 'door', .6, .45))
     shots.locked = await render(s => s.play('locked'))
     shots.door = await render(s => s.play('door', 'door', -.68))
     shots.spray = await render(s => s.play('spray', 'spray'))
@@ -240,6 +243,7 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       s.setMuted(true)
       s.step(false)
       s.play('unlock')
+      s.play('lock')
       s.play('locked')
       s.play('door')
       s.play('spray', 'spray')
@@ -259,6 +263,13 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
   const [first, gap, bolt] = result.shots.unlock[1].bands
   assert.ok(first > .01 && bolt > .01 && Math.min(first, bolt) > gap * 5)
   assert.ok(faded(result.shots.unlock[1]), 'unlock stops after the two impacts')
+  const lock = result.shots.lock[0]
+  // The damped 54 ms room reflection follows the initial impact.
+  assert.ok(lock.bands[0] > lock.energy * .8 && lock.bands[2] < lock.energy * .1 && faded(lock),
+    'relocking produces a single immediate metallic snap without the later unlock strike')
+  const [farLeft, farRight] = result.shots.farLock
+  assert.ok(farRight.energy > farLeft.energy * 3 && farRight.energy < lock.energy * .6,
+    'relocking follows the door position and distance attenuation')
   assert.ok(result.shots.door[0].bands[0] > .01 && result.shots.door[0].bands[3] > .01,
     'traversal has both a latch and an opening sound')
   assert.ok(result.shots.unlock[1].energy > result.shots.unlock[0].energy * 3)

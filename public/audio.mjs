@@ -283,6 +283,13 @@ export class Foley {
         tone(0, 3590, 3370, .053, .061)
         latch(.079)
         break
+      case 'lock':
+        // The catch snaps shut, followed almost immediately by the bolt seating.
+        air(0, 4390, .026, .56)
+        tone(0, 2310, 2060, .052, .135)
+        tone(.008, 491, 192, .056, .25, 'triangle')
+        air(.009, 850, .052, .52)
+        break
       case 'locked':
         // Lever travel, deadbolt impact, two short rattles and spring return.
         // Keep the last contact at 380 ms so its reflection ends with the motion.
