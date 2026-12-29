@@ -1,5 +1,6 @@
 import { generate, packedEffect, tutorialWorld } from './world.mjs'
-import { distance, kinds, reachable, smallItems, speed, sprayReach, walk } from '../public/rules.mjs'
+import { canWrite, distance, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
+import { meterPaint } from '../public/paint-budget.mjs'
 import { wallHit, wallPoint } from '../public/walls.mjs'
 
 import { arrivalPose, canPlace, displayObject, drawerContent, initialItems, recoveredItems } from './interactions.mjs'
@@ -108,7 +109,7 @@ export class Game {
       const index=layer.findIndex(o=>o.id===id)
       if(index<0) continue
       if(!origin || (origin.container && layer.some(o=>o.id!==id&&o.container===origin.container))) layer.splice(index,1)
-      else layer[index]={...origin}
+      else layer[index]=origin.kind==='spray'?{...origin,remaining:layer[index].remaining}:{...origin}
     }
     for(const player of this.players) if(player.held?.id===id) player.held=null
   }
@@ -160,6 +161,7 @@ export class Game {
       const layer=this.layers[+past]
       let carried=layer.find(o=>o.id===p.held.id)
       if(!carried) {carried={...p.held};layer.push(carried)}
+      if(carried.kind==='spray') p.held.remaining=Math.min(p.held.remaining,carried.remaining)
       Object.assign(carried,p.held,{room:dest.id})
       p.held=carried
       if(past) {
@@ -223,6 +225,7 @@ export class Game {
       this.ops.consume?.(id,kind)
       p.bag[a.slot]=null
       p.held={id:'pack-'+(++this.serial),kind,room:p.room,x:p.x,z:p.z,yaw:0,owner:id,on:false,text:'',deployed:true}
+      if(kind==='spray') p.held.remaining=sprayCapacity
       this.world.effects.set(p.held.id,packedEffect(this.seed,kind,a.slot))
       this.layers[+p.past].push(p.held)
       if(p.past) this.layers[0].push({...p.held})
@@ -281,6 +284,7 @@ export class Game {
     } else if(a.type==='toggle'&&kind.switchable) {
       this.change(p,item,{on:!item.on},now,item.on?'toggleOff':'toggleOn')
     } else if(a.type==='write'&&kind.writable) {
+      requireRule(canWrite(item,p.held),'지금은 쓸 수 없습니다.')
       this.change(p,item,{text:clean(a.text,240)},now,'write')
     } else requireRule(a.type==='read'&&kind.writable,'할 수 없는 행동입니다.')
 
@@ -322,8 +326,11 @@ export class Game {
     return {...room,doors}
   }
 
-  spray(p,{room,wall,points},now) {
+  spray(p,{room,wall,points,id},now) {
     requireRule(p.held?.kind==='spray'&&room===p.room,'스프레이를 들고 있어야 합니다.')
+    const can=p.held
+    requireRule(!id||id===can.id,'들고 있는 스프레이를 확인하세요.')
+    if(can.remaining===0) return
     requireRule(Array.isArray(points)&&points.length>0&&points.length<=32,'잘못된 선입니다.')
     const visible=this.visibleRoom(p)
     const origin={x:p.x,y:1.59,z:p.z}
@@ -338,6 +345,14 @@ export class Game {
       if(previous) requireRule(Math.hypot(point.x-previous.x,point.y-previous.y,point.z-previous.z)<=.25,'선이 끊겼습니다.')
       previous=point
     }
+    const metered=meterPaint(visible,wall,points,can.remaining)
+    points=metered.points
+    const used=can.remaining-metered.remaining
+    can.remaining=metered.remaining
+    if(p.past) {
+      const future=this.layers[0].find(o=>o.id===can.id)
+      if(future) future.remaining=Math.max(0,future.remaining-used)
+    }
     for(const index of p.past?[1,0]:[0]) {
       const layer=this.paint[index]
       const mural=layer.get(room)??{strokes:[],size:0}
@@ -347,7 +362,11 @@ export class Game {
       mural.version=++this.serial
       layer.set(room,mural)
     }
-    if(!p.lastSpray || now-p.lastSpray>=120) {
+    if(can.remaining===0) {
+      for(const listener of this.players) {
+        if(listener.room===p.room&&(p.past||!listener.past)) this.sound(listener,'empty',{...p,kind:'spray'},now)
+      }
+    } else if(!p.lastSpray || now-p.lastSpray>=120) {
       p.lastSpray=now
       for(const other of this.players) {
         if(other!==p&&other.room===p.room&&(p.past||!other.past)) this.sound(other,'spray',p,now)

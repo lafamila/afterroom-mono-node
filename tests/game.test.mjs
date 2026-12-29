@@ -50,6 +50,7 @@ test('room counts 5–30 have deterministic geometry, furniture, directed connec
     const world=generate(seed,count)
     assert.deepEqual(world,generate(seed,count))
     const {rooms,origins,route,links}=world
+    if(origins.some(o=>o.kind==='board')) assert.ok(origins.some(o=>o.kind==='chalk'&&!rooms[o.room].goal))
     assert.equal(rooms.length,count)
     assert.equal(new Set(route).size,count)
     assert.equal(new Set(origins.map(o=>o.id)).size,origins.length)
@@ -92,7 +93,7 @@ test('every sampled door, required object and goal phone can be approached aroun
     const {rooms,origins,gates}=generate('시드-'+count,count)
     for (const room of rooms) {
       const objects=origins.filter(o=>o.room===room.id)
-      const pending=new Set(room.doors)
+      const pending=new Set([...room.doors,...objects.filter(o=>o.kind==='chalk')])
       const key=objects.find(o=>o.id===gates.get(room.id)?.item)
       if(key) pending.add(key)
       if(room.goal) pending.add(objects.find(o=>o.kind==='phone'))
@@ -205,9 +206,20 @@ test('two paths converge on opposite eras, with one-way object and message updat
 
 test('overwriting a board replaces its contents and carrying a note keeps its text across rooms',()=>{
   const g=game(), [a,b]=g.players
+  const chalk=g.world.origins.find(o=>o.kind==='chalk')
+  a.room=chalk.room
+  pickup(g,a,'chalk')
+  a.room=0
   const board=approach(g,a,'board')
   g.act(a.id,{type:'write',id:board,text:'라디오를 켜세요'},now)
   assert.equal(g.view(b.id,now).objects.find(o=>o.id===board).text,'라디오를 켜세요')
+  approach(g,b,'board')
+  g.act(b.id,{type:'read',id:board},now)
+  assert.throws(()=>g.act(b.id,{type:'write',id:board,text:'B'},now))
+  Object.assign(a,{x:0,z:1.22,yaw:0})
+  g.act(a.id,{type:'drop'},now)
+  Object.assign(b,{x:0,z:1.22,yaw:0})
+  g.act(b.id,{type:'pickup',id:chalk.id},now)
   approach(g,b,'board')
   g.act(b.id,{type:'write',id:board,text:'B'},now)
   assert.equal(g.view(a.id,now).objects.find(o=>o.id===board).text,'B')

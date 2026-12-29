@@ -1,4 +1,4 @@
-import {distance, fits, kinds, smallItems} from '../public/rules.mjs'
+import {distance, fits, kinds, sprayCapacity} from '../public/rules.mjs'
 
 function randomSource(seed) {
   let state = 2166136261
@@ -90,9 +90,11 @@ function prop(room, kind, x, z, yaw=0) {
 function stockDrawers(world,seed,practice=false) {
   const draw=randomSource('drawers/'+seed)
   const stock=new Map()
+  const drawerItems=['spray','notebook','clock','radio']
   for(const item of world.origins) {
+    if(item.kind==='spray') item.remaining=sprayCapacity
     if(item.kind!=='cabinet') continue
-    const kind=practice?'clock':draw(100)<42?smallItems[draw(smallItems.length)]:null
+    const kind=practice?'clock':draw(100)<42?drawerItems[draw(drawerItems.length)]:null
     stock.set(item.id,{coins:practice?0:3+draw(10),kind})
     item.open=false
     if(kind) world.effects.set(item.id+'-inside',['shift','redirect','relay',null][draw(4)])
@@ -110,7 +112,7 @@ export function tutorialWorld() {
     prop(0,'radio',-2.6,.6,.45),prop(0,'spray',2.6,.6,-.45),
     prop(0,'chair',-5.8,-1,.8),prop(0,'lamp',5.8,-1,-.8),
     prop(0,'notebook',-2.6,-2.4,.4),prop(0,'clock',2.6,-2.4,-.4),
-    prop(0,'board',-3.6,-5.6,.4),prop(0,'phone',3.6,-5.6,-.4),
+    prop(0,'chalk',-3,-4.15,.4),prop(0,'board',-3.6,-5.6,.4),prop(0,'phone',3.6,-5.6,-.4),
     prop(1,'phone',0,1.5,Math.PI)
   ]
   return stockDrawers({rooms,origins,links:[[{to:1,past:false}],[{to:0,past:false}]],
@@ -167,6 +169,16 @@ export function generate(seed,count) {
   }
   if(!origins.some(o=>o.room===0&&o.kind==='cabinet')) {
     origins.push(prop(0,'cabinet',0,rooms[0].d/2-.95,Math.PI))
+  }
+  // A separate stream preserves existing room layouts and object effects.
+  // The strip beside the center aisle is clear of furniture and entry slots.
+  const boards=origins.filter(o=>o.kind==='board').length
+  const chalk=randomSource('chalk/'+seed)
+  const candidatesForChalk=shuffle(route.slice(0,-1),chalk)
+  for(const id of candidatesForChalk.slice(0,Math.ceil(boards/4))) {
+    const box=prop(id,'chalk',chalk(2)?1.1:-1.1,-.8+chalk(80)/100,0)
+    origins.push(box)
+    effects.set(box.id,['shift','redirect','relay',null][chalk(4)])
   }
   return stockDrawers({rooms,links,origins,route,effects,interference,gates},seed)
 }

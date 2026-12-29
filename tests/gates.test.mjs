@@ -100,6 +100,11 @@ test('matching read, write, drawer, power or pickup actions unlock once and surv
     ['alpha', 8, 'use', 'toggle'], ['alpha', 8, 'carry', 'pickup'],
   ]) {
     const g = game(seed, count), [p, peer] = g.players
+    if(action==='write') {
+      const chalk=g.world.origins.find(o=>o.kind==='chalk')
+      p.room=chalk.room
+      interact(g,p, chalk,'pickup')
+    }
     const { door, item } = visitGate(g, type)
     if (type === 'carry') {
       interact(g, p, item, 'read')

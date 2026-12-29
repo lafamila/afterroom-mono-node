@@ -1,4 +1,4 @@
-import { distance, fits, kinds, smallItems } from '../public/rules.mjs'
+import { distance, fits, kinds, smallItems, sprayCapacity } from '../public/rules.mjs'
 
 // A directed edge need not have a reciprocal edge. Use the matching return
 // doorway when possible, otherwise use a stable visible threshold.
@@ -30,6 +30,7 @@ export function initialItems(world) {
     items.push({
       id: id + '-inside',
       kind: stock.kind,
+      ...(stock.kind === 'spray' ? { remaining: sprayCapacity } : {}),
       container: id,
       room: drawer.room,
       x: drawer.x,
@@ -51,7 +52,7 @@ export function displayObject(item, layer, ringing) {
   if (item.kind === 'phone') return { ...item, ringing }
   if (item.kind !== 'cabinet' || !item.open) return item
   const o = drawerContent(layer, item)
-  return { ...item, content: o ? { id: o.id, kind: o.kind, on: o.on } : null }
+  return { ...item, content: o ? { id: o.id, kind: o.kind, on: o.on, remaining: o.remaining } : null }
 }
 
 export function canPlace(world, room, objects, item, point, occupants = []) {
@@ -77,6 +78,6 @@ export function canPlace(world, room, objects, item, point, occupants = []) {
 
 export function recoveredItems(players) {
   return players.flatMap(({ held }) =>
-    held && !held.deployed && smallItems.includes(held.kind) ? [held.kind] : [],
+    held && !held.deployed && held.remaining !== 0 && smallItems.includes(held.kind) ? [held.kind] : [],
   )
 }

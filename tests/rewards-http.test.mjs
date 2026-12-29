@@ -70,7 +70,18 @@ async function fixture(t) {
     }
     assert.fail('Cannot reach (' + x + ',' + z + ') in room ' + view.game.room.id)
   }
-  return { client, restart, advance, walkTo }
+  // In the rewards/239 fixture the north doors lead to the goal.
+  async function reachPhone(player) {
+    for (const id of [0, 3, 1]) {
+      const game = await walkTo(player, 0, 0)
+      assert.equal(game.room.id, id)
+      await walkTo(player, 0, 1 - game.room.d / 2)
+      if (id === 1) advance(11000)
+      await player('door', { id: id + '-0' })
+    }
+    return walkTo(player, 0, 0)
+  }
+  return { client, restart, advance, walkTo, reachPhone }
 }
 
 test('guest cookie restores the correct balance and stock after restart, without restoring a match', async (t) => {
@@ -80,7 +91,8 @@ test('guest cookie restores the correct balance and stock after restart, without
   const initial = await user()
   const other = await peer()
   assert.notEqual(initial.me.id, other.me.id)
-  await user('buy', { kind: 'phone' }, 400)
+  for (const kind of ['phone', 'radio', 'clock']) await user('buy', { kind, price: 0 }, 400)
+  assert.deepEqual((await user()).wallet, initial.wallet)
   await user('loadout', { items: [] }, 400)
   const bought = await user('buy', { kind: 'spray', price: 0, count: 99, id: other.me.id })
   assert.equal(bought.wallet.coins, initial.wallet.coins - catalog.spray.price)
@@ -151,7 +163,7 @@ test('tutorial uses a private room, never consumes stock, and cannot mint reward
 })
 
 test('two real players search a drawer, answer together and vote separately for the last coin and recovered can', async (t) => {
-  const { client, walkTo, advance, restart } = await fixture(t)
+  const { client, walkTo, advance, restart, reachPhone } = await fixture(t)
   const host = client(),
     peer = client(),
     outsider = client()
@@ -171,14 +183,7 @@ test('two real players search a drawer, answer together and vote separately for 
   await host('drawer', { id: '0-cabinet' })
   assert.equal((await host('drawer', { id: '0-cabinet' })).game.coins, 7)
   for (const player of [host, peer]) {
-    for (const id of [0, 3, 1]) {
-      const game = await walkTo(player, 0, 0)
-      assert.equal(game.room.id, id)
-      await walkTo(player, 0, 1 - game.room.d / 2)
-      if (id === 1) advance(11000)
-      await player('door', { id: id + '-0' })
-    }
-    const goal = await walkTo(player, 0, 0)
+    const goal = await reachPhone(player)
     assert.equal(goal.room.goal, true)
     assert.equal(goal.result, null)
     assert.equal(goal.objects.find((o) => o.kind === 'phone').ringing, player === peer)
@@ -230,10 +235,12 @@ test('two real players search a drawer, answer together and vote separately for 
 test('timeout keeps the used item spent but never banks drawer money or awards a carried item', async (t) => {
   const { client, advance, walkTo, restart } = await fixture(t)
   const user = client()
-  const purchase = await user('buy', { kind: 'clock' })
+  const purchase = await user('buy', { kind: 'chalk' })
+  assert.equal(purchase.wallet.coins, 12)
+  assert.equal(purchase.wallet.items.chalk, 1)
   await user('create')
   await user('settings', { seed: 'rewards/239', minutes: 5, count: 5 })
-  await user('loadout', { items: ['clock'] })
+  await user('loadout', { items: ['chalk'] })
   await user('start')
   await user('deploy', { slot: 0 })
   await user('drop')
@@ -247,8 +254,46 @@ test('timeout keeps the used item spent but never banks drawer money or awards a
   assert.equal(timeout.settlement, null)
   assert.equal(timeout.wallet.coins, purchase.wallet.coins)
   assert.equal(timeout.wallet.items.spray, 0)
-  assert.equal(timeout.wallet.items.clock, 0)
+  assert.equal(timeout.wallet.items.chalk, 0)
   await user('vote', { candidateId: timeout.me.id, round: 0 }, 400)
   await restart()
   assert.deepEqual((await user()).wallet, timeout.wallet)
+})
+
+test('shop chalk enables board writing and a recovered clock can be packed and deployed next match', async (t) => {
+  const { client, walkTo, reachPhone } = await fixture(t)
+  const user = client()
+  await user('buy', { kind: 'chalk' })
+  await user('create')
+  await user('settings', { seed: 'rewards/239', minutes: 0, count: 5 })
+  await user('loadout', { items: ['chalk'] })
+  await user('start')
+  await walkTo(user, 0, 0)
+  await walkTo(user, 2, 0)
+  const message = { id: '0-board', text: '여기서 기다려' }
+  await user('write', message, 400)
+  const deployed = await user('deploy', { slot: 0 })
+  assert.equal(deployed.game.me.held.kind, 'chalk')
+  assert.equal(deployed.wallet.items.chalk, 0)
+  const written = await user('write', message)
+  assert.equal(written.game.objects.find((o) => o.id === message.id).text, message.text)
+  await user('move', { dx: 0, dz: 0, yaw: 0 })
+  await user('drop')
+  await walkTo(user, 0, 0)
+  await walkTo(user, 0, 3)
+  await user('drawer', { id: '0-cabinet' })
+  const recovered = await user('take', { id: '0-cabinet' })
+  assert.equal(recovered.game.me.held.kind, 'clock')
+  await reachPhone(user)
+  const win = await user('answer', { id: '4-phone' })
+  assert.equal(win.settlement.phase, 'done')
+  assert.equal(win.wallet.items.chalk, 0)
+  assert.equal(win.wallet.items.clock, 1)
+  await user('reset')
+  await user('buy', { kind: 'clock' }, 400)
+  await user('loadout', { items: ['clock'] })
+  await user('start')
+  const used = await user('deploy', { slot: 0 })
+  assert.equal(used.game.me.held.kind, 'clock')
+  assert.equal(used.wallet.items.clock, 0)
 })

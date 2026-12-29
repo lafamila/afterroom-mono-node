@@ -106,3 +106,68 @@ test('oldest batches expire when a wall gets full without mixing the two timelin
   assert.equal(view.room.paint.length, 48)
   assert.equal(g.view(b.id, 7000).room.paint.length, 0)
 })
+
+test('a fixed supply clips the last stroke and emits one empty click, without accepting extra paint', () => {
+  const { game: g, a, b, mark } = session()
+  g.act(a.id, { type: 'pickup', id: '0-spray' }, 1000)
+  assert.equal(a.held.remaining, 24)
+  assert.throws(() => g.act(a.id, { ...mark, id: 'different-can' }, 1100))
+  assert.throws(() => g.act(a.id, { ...mark, points: [...mark.points, [1, 1]] }, 1100))
+  assert.equal(a.held.remaining, 24)
+  // This room is 14 metres wide. Draw 23.94 m with 171 segments of 14 cm.
+  const line = (n) => Array.from({ length: n + 1 }, (_, i) => [0.5 + (i % 2) * 0.01, 0.5])
+  for (let i = 0; i < 9; i++) g.act(a.id, { ...mark, points: line(19) }, 1200 + i * 150)
+  assert.ok(Math.abs(a.held.remaining - 0.06) < 1e-7)
+  g.act(a.id, { ...mark, points: line(4) }, 2700)
+  assert.equal(a.held.remaining, 0)
+  const { paint, paintVersion } = g.view(a.id, 2700).room
+  const final = paint.at(-1).points
+  assert.equal(final.length, 2)
+  assert.ok(Math.abs((final[1][0] - 0.5) * 14 - 0.06) < 1e-7)
+  g.act(a.id, mark, 2750)
+  assert.equal(g.view(a.id, 2800).room.paintVersion, paintVersion)
+  for (const p of [a, b]) {
+    const view = g.view(p.id, 2800)
+    assert.equal(view.events.filter((e) => e.event === 'empty').length, 1)
+  }
+  assert.equal(g.view(b.id, 2800).players[0].held.remaining, 0)
+  g.act(a.id, { type: 'drop' }, 2850)
+  assert.equal(g.objects(b).find((o) => o.id === '0-spray').remaining, 0)
+  g.act(b.id, { type: 'pickup', id: '0-spray' }, 2900)
+  g.act(b.id, mark, 3000)
+  assert.equal(g.view(b.id, 3000).room.paintVersion, paintVersion)
+  g.remove(b.id, 3100)
+  assert.equal(g.objects(a).find((o) => o.id === '0-spray').remaining, 0)
+})
+
+test('each packed can has its own budget and an empty field can is ineligible for salvage', () => {
+  const { game: g, a, b, mark } = session()
+  a.bag = ['spray']
+  g.act(a.id, { type: 'deploy', slot: 0 }, 1000)
+  g.act(a.id, { ...mark, points: [[0.5, 0.5]] }, 1010)
+  assert.equal(a.held.remaining, 23.96)
+  g.act(b.id, { type: 'pickup', id: '0-spray' }, 1020)
+  assert.equal(b.held.remaining, 24)
+  b.held.remaining = 0
+  for (const p of [a, b]) Object.assign(p, { room: 4, x: 0, z: 0 })
+  g.act(a.id, { type: 'answer', id: '4-phone' }, 1200)
+  assert.deepEqual(g.loot, [])
+})
+
+test('a drawer conceals the spent model, then exposes it without refilling when reopened', () => {
+  const { game: g, a } = session()
+  g.act(a.id, { type: 'pickup', id: '0-spray' }, 1000)
+  a.held.remaining = 0
+  const box = g.objects(a).find((o) => o.kind === 'cabinet')
+  Object.assign(a, { x: box.x - 1.25, z: box.z })
+  const use = (type) => g.act(a.id, { type, id: box.id }, 1200)
+  use('drawer')
+  use('store')
+  use('drawer')
+  const cabinet = () => g.view(a.id, 1200).objects.find((o) => o.kind === 'cabinet')
+  assert.ok(!('content' in cabinet()))
+  use('drawer')
+  assert.equal(cabinet().content.remaining, 0)
+  use('take')
+  assert.equal(a.held.remaining, 0)
+})
