@@ -186,7 +186,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     for (const e of g.events)
       if (e.id > eventId) {
         eventId = e.id
-        if (e.event === 'locked' && !scene?.tryLockedDoor(e.doorId)) continue
+        if (e.event === 'locked' && !scene?.tryLockedDoor(g.room, e.doorId)) continue
         const pan = ((e.x - camera.x) * Math.cos(camera.yaw) + (e.z - camera.z) * Math.sin(camera.yaw)) / 5
         audio.play(e.event, e.kind, clamp(pan, -1, 1), Math.min(1, 2 / (1 + distance(e, camera))))
       }
@@ -536,7 +536,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     }
     if ((code === 'KeyE' || code === 'KeyR') && !useLabel(item)) return
     if (item.locked) {
-      if (!scene.tryLockedDoor(item.id)) return
+      if (!scene.tryLockedDoor(game.room, item.id)) return
       audio.play('locked')
       if (game.players.length) {
         if (pending) await pending

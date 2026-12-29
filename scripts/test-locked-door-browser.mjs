@@ -27,8 +27,13 @@ async function checkHandles(base) {
         return canvas.toDataURL()
       }
       const idle = frame(0)
-      const pressed = scene.tryLockedDoor(door.id, 1)
-      const repeated = scene.tryLockedDoor(door.id, 1.05)
+      // A teammate can relock and try the door in one network update.
+      // The last visible frame is still open when the attempt arrives.
+      room.doors = [{ ...door, locked: false }]
+      frame(.9)
+      room.doors = [door]
+      const pressed = scene.tryLockedDoor(room, door.id, 1)
+      const repeated = scene.tryLockedDoor(room, door.id, 1.05)
       const moved = frame(1.1) !== idle
       const returned = frame(1.5) === idle
       return { pressed, repeated, moved, returned }
@@ -54,7 +59,7 @@ async function openGame(base, touch) {
 }
 
 async function checkDoor(base) {
-  // In this seed the first forward door leads to a locked wooden door.
+  // In this seed the first forward door leads to a lamp-controlled wooden door.
   // Its lamp is within reach without changing the player's position.
   const pages = await Promise.all([openGame(base, false), openGame(base, true)])
   const [host, peer] = pages
@@ -67,7 +72,7 @@ async function checkDoor(base) {
     await act(p, 'door', { id: '0-0' })
   }))
   const { game } = await state(host)
-  const door = game.room.doors.find((d) => d.locked)
+  const door = game.room.doors.find((d) => d.yaw === 0)
   assert.ok(door)
   await Promise.all(pages.map(async (page) => {
     await walkTo(page, door.x, door.z + 1.3)
@@ -85,20 +90,55 @@ async function checkDoor(base) {
     })
   }))
   const attempt = (page) => (page === peer ? peer.tap('#hint button[data-key=KeyE]') : host.keyboard.press('e'))
+  const heard = { lock: 0, unlock: 0, locked: 0 }
+  async function hearBoth(event) {
+    const count = ++heard[event]
+    await Promise.all(
+      pages.map((page) =>
+        page.waitForFunction(
+          ([sound, n]) => window.doorSounds.filter((s) => s === sound).length === n,
+          [event, count],
+        ),
+      ),
+    )
+  }
+
+  const lamp = game.objects.find((o) => o.kind === 'lamp')
+  async function toggle(page, locked) {
+    await act(page, 'toggle', { id: lamp.id })
+    await hearBoth(locked ? 'lock' : 'unlock')
+    for (const p of pages) {
+      const { game } = await state(p)
+      const visible = game.room.doors.find((d) => d.id === door.id)
+      assert.ok(visible)
+      assert.equal(!!visible.locked, locked)
+      assert.ok(!('past' in game.room) && !('past' in game.me))
+      assert.deepEqual(Object.keys(visible).sort(), locked ? ['id', 'locked', 'x', 'yaw', 'z'] : ['id', 'x', 'yaw', 'z'])
+      assert.equal(await p.locator('#era').count(), 0)
+      assert.doesNotMatch(await p.innerText('#play'), /과거|현재|스탠드|켜짐|꺼짐/)
+    }
+    if (process.env.SHOT_DIR) {
+      const name = locked ? 'relocked' : 'unlocked'
+      await host.screenshot({ path: process.env.SHOT_DIR + '/desktop-' + name + '.png' })
+      await peer.screenshot({ path: process.env.SHOT_DIR + '/touch-' + name + '.png' })
+    }
+  }
+
+  // The initial power and opening condition are independent. First reach the
+  // open state, then let the touch player lock it and the keyboard player reopen it.
+  if (door.locked) await toggle(host, false)
+  await toggle(peer, true)
   for (const [i, page] of pages.entries()) {
     if (i) await page.waitForTimeout(500)
     await attempt(page)
     // Both local and remote playback require a successful handle animation.
-    await Promise.all(pages.map(p => p.waitForFunction(
-      count => window.doorSounds.filter(s => s === 'locked').length === count, i + 1,
-    )))
+    await hearBoth('locked')
     const blocked = (await state(page)).game
     assert.equal(blocked.room.id, game.room.id)
     assert.ok(blocked.room.doors.some((d) => d.id === door.id && d.locked))
   }
 
-  await act(host, 'toggle', { id: game.objects.find((o) => o.kind === 'lamp').id })
-  await Promise.all(pages.map(p => p.waitForFunction(() => window.doorSounds.includes('unlock'))))
+  await toggle(host, false)
   for (const page of pages) {
     const response = page.waitForResponse((r) => {
       if (r.url() !== base + '/api/action') return false
@@ -119,7 +159,7 @@ try {
   await checkHandles(base)
   await checkDoor(base)
   assert.deepEqual(errors, [])
-  console.log('E and touch: locked response, blocked traversal, lamp unlock and successful retry passed.')
+  console.log('E and touch: shared relock, blocked attempts, shared unlock and successful retries passed.')
 } finally {
   await browser.close()
   server.close()

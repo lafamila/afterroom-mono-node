@@ -75,7 +75,23 @@ export async function createScene(canvas) {
   const motion = new Map()
   let current, shell, effects, lights, paint, paintKey, handles = []
 
-  function tryLockedDoor(id, at = performance.now() / 1000) {
+  function syncRoom(room) {
+    const key = roomGeometryKey(room)
+    if (key === current) return
+    const built = buildRoom(room)
+    shell?.dispose()
+    effects?.dispose()
+    shell = upload(gl, built.mesh)
+    effects = upload(gl, built.effects)
+    lights = built.lights
+    handles = built.handles
+    motion.clear()
+    current = key
+  }
+
+  function tryLockedDoor(room, id, at = performance.now() / 1000) {
+    // A relock and a blocked attempt can arrive before the next frame.
+    syncRoom(room)
     const handle = handles.find(h => h.id === id)
     if (!handle?.locked || at - (handle.pressedAt ?? -Infinity) < doorRattleSeconds) return false
     handle.pressedAt = at
@@ -121,19 +137,8 @@ export async function createScene(canvas) {
     }
     gl.viewport(0, 0, w, h)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-    const key = roomGeometryKey(room)
-    if (key !== current) {
-      shell?.dispose()
-      effects?.dispose()
-      const built = buildRoom(room)
-      shell = upload(gl, built.mesh)
-      effects = upload(gl, built.effects)
-      lights = built.lights
-      handles = built.handles
-      motion.clear()
-      current = key
-    }
-    const nextPaint = key + ':' + (room.paintVersion ?? 0) + ':' + (room.paint?.length ?? 0)
+    syncRoom(room)
+    const nextPaint = current + ':' + (room.paintVersion ?? 0) + ':' + (room.paint?.length ?? 0)
     if (nextPaint !== paintKey) {
       paint?.dispose()
       paint = room.paint?.length ? upload(gl, buildPaint(room)) : null
