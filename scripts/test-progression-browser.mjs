@@ -157,20 +157,32 @@ async function tutorialDoors(page) {
     return game
   }
 
-  // The two switches trade assignments. Each must add exactly one usable door.
-  await walkTo(page, 1, 3.6)
-  const first = await act(page, 'toggle', { id: '0-fridge' })
-  assert.equal(first.game.room.doors.filter((d) => !d.locked).length, 2)
+  // Either device can control either side. Check the other doors stay untouched
+  // and that reversing the switch restores a lock or removes the hidden door.
+  async function cycle(id, x, z) {
+    const before = await walkTo(page, x, z)
+    const wasOn = before.objects.find((o) => o.id === id).on
+    async function toggle(open) {
+      const { game } = await act(page, 'toggle', { id })
+      assert.equal(game.objects.find((o) => o.id === id).on, open ? !wasOn : wasOn)
+      assert.equal(game.events.at(-1).event, open ? 'unlock' : 'lock')
+      return game
+    }
+    const opened = await toggle(true)
+    const changed = opened.room.doors.filter(
+      (d) => !d.locked && !before.room.doors.some((old) => old.id === d.id && !old.locked),
+    )
+    assert.equal(changed.length, 1)
+    const others = (game) => game.room.doors.filter((d) => d.id !== changed[0].id)
+    assert.deepEqual(others(opened), others(before))
+    assert.deepEqual((await toggle(false)).room.doors, before.room.doors)
+    assert.deepEqual((await toggle(true)).room.doors, opened.room.doors)
+    return changed[0].id
+  }
+  const first = await cycle('0-fridge', 1, 3.6)
   await walkTo(page, 1, 0)
-  await walkTo(page, 4.6, 0)
-  const second = await act(page, 'toggle', { id: '0-lamp' })
-  assert.deepEqual(
-    second.game.room.doors
-      .filter((d) => !d.locked)
-      .map((d) => d.id)
-      .sort(),
-    ['0-0', '0-1', '0-2'],
-  )
+  const second = await cycle('0-lamp', 4.6, 0)
+  assert.deepEqual([first, second].sort(), ['0-1', '0-2'])
 
   // Come through the hidden door first, leaving a mark only in the present.
   await walkTo(page, -8, 0)

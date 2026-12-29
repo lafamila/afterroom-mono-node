@@ -34,7 +34,7 @@ function floor(w,d,shape) {
   }
 }
 
-function furnish(room,random) {
+function furnish(room,random,lampPower) {
   const extras=shuffle(['lamp','fridge','chair','cabinet'],random)
   const list=room.id===0 ? ['board','clock','radio','notebook',...extras.slice(0,2)]
     : [random(2)?'board':'notebook',...extras.slice(0,2+random(3)),random(2)?'clock':'radio']
@@ -46,7 +46,7 @@ function furnish(room,random) {
       if (!fits(room,objects,{x,z},radius+.45) || room.doors.some(d=>distance(d,{x,z})<radius+1.8)) continue
       if (Math.abs(x)<1.15+radius || Math.hypot(x,z)<2+radius) continue
       objects.push({id:room.id+'-'+kind,kind,room:room.id,x,z,yaw:Math.atan2(-x,-z),
-        on:kind==='lamp'||(kind==='fridge'&&!!random(2)),text:'',owner:null})
+        on:kind==='lamp'?!!lampPower(2):kind==='fridge'&&!!random(2),text:'',owner:null})
       break
     }
   }
@@ -57,6 +57,7 @@ function furnish(room,random) {
 // Portable keys only guard side routes, so a key in someone else's hands cannot strand a player.
 function doorRules(seed,route,rooms,links,origins) {
   const draw=randomSource('doors/'+seed)
+  const polarity=randomSource('door-power/'+seed)
   const pool=shuffle(route.slice(1,-1),draw)
   const rules=new Map()
   const pick=items=>items[draw(items.length)]
@@ -77,7 +78,10 @@ function doorRules(seed,route,rooms,links,origins) {
       const key=pick(carry||choices.length?choices:items.filter(o=>o.kind==='cabinet'||o.kind==='board'))
       if(!key) continue
       const door=pick(carry?doors.filter(d=>d!==forward):doors)
-      rules.set(id,[{type,door:door.id,item:key.id}])
+      const rule={type,door:door.id,item:key.id}
+      if(!carry&&kinds[key.kind].switchable) Object.assign(rule,{state:'on',openWhen:!!polarity(2)})
+      if(key.kind==='cabinet') Object.assign(rule,{state:'open',openWhen:true})
+      rules.set(id,[rule])
     }
   }
   return rules
@@ -113,11 +117,6 @@ export function tutorialWorld(seed=Math.random()) {
     {id:'0-1',x:9,z:0,yaw:Math.PI/2},
     {id:'0-2',x:-9,z:0,yaw:-Math.PI/2}
   )
-  const [unlock,reveal]=shuffle(['0-fridge','0-lamp'],randomSource('tutorial/'+seed))
-  const gates=new Map([[0,[
-    {type:'use',door:'0-1',item:unlock},
-    {type:'use',door:'0-2',item:reveal,hidden:true}
-  ]]])
   // Both paths visit the same physical room 2. Its sole exit changes with the era.
   const links=[
     [{to:1,past:false},{to:2,past:true},{to:3,past:false}],
@@ -140,11 +139,21 @@ export function tutorialWorld(seed=Math.random()) {
     prop(3,'fridge',-1.7,.6,2.25),prop(3,'radio',1.65,.2,-2.6),
     prop(3,'chair',.65,2.9,-2.95)
   ]
+  const power=randomSource('tutorial-power/'+seed)
+  const appliances=origins.filter(o=>o.kind==='lamp'||o.kind==='fridge')
+  for(const item of appliances) item.on=!!power(2)
+  // Both side routes start blocked for practice. Either switch may need to be turned off.
+  const switches=shuffle(appliances.filter(o=>o.room===0),randomSource('tutorial/'+seed))
+  const gates=new Map([[0,switches.map((item,i)=>({
+    type:'use',door:rooms[0].doors[i+1].id,item:item.id,state:'on',openWhen:!item.on,hidden:i===1
+  }))]])
   return stockDrawers({rooms,origins,links,route:[0,1],effects:new Map(),gates,interference:new Set()},seed,true)
 }
 
 export function generate(seed,count) {
   const random=randomSource(seed)
+  // Keep new lamp rolls out of the stream that places furniture and links rooms.
+  const lampPower=randomSource('lamp-power/'+seed)
   const route=[0,...shuffle(Array.from({length:count-2},(_,i)=>i+1),random),count-1]
   const links=[], rooms=[], origins=[]
   for (const [index,id] of route.entries()) {
@@ -161,7 +170,7 @@ export function generate(seed,count) {
       links[id]=[{to:0,past:false}]
       continue
     }
-    origins.push(...furnish(room,random))
+    origins.push(...furnish(room,random,lampPower))
     // A spanning route keeps every seed solvable. Side links can lead to an earlier
     // room or to a different era of a later room, independently of its return door.
     const edges=[{to:route[index+1],past:false}]

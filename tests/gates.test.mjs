@@ -53,7 +53,7 @@ test('seeded gate conditions stay private and always have a matching door and us
       const index = rooms[room].doors.findIndex(d => d.id === gate.door)
       assert.ok(index >= 0)
       const forward = links[room][index].to === route[route.indexOf(room) + 1]
-      assert.doesNotMatch(JSON.stringify(view), /"(gate|gates|delay|stillSince|effect|opened|past|links|route|guide|to)":/)
+      assert.doesNotMatch(JSON.stringify(view), /"(gate|gates|openWhen|delay|stillSince|effect|opened|past|links|route|guide|to)":/)
       const candidate = view.room.doors.find(d => d.id === gate.door)
       if (gate.type === 'wait') {
         assert.ok(forward)
@@ -62,10 +62,11 @@ test('seeded gate conditions stay private and always have a matching door and us
         assert.ok(gate.delay >= 6000 && gate.delay <= 10000)
         delays.add(gate.delay)
       } else {
-        assert.equal(candidate.locked, true)
         const item = origins.find(o => o.id === gate.item)
         assert.equal(item.room, room)
         const kind = kinds[item.kind]
+        if (gate.state === 'on') assert.equal(!!candidate.locked, item.on !== gate.openWhen)
+        else assert.equal(candidate.locked, true)
         if (gate.type === 'carry') {
           assert.ok(kind.portable)
           assert.equal(forward, false)
@@ -83,6 +84,7 @@ test('seeded gate conditions stay private and always have a matching door and us
 test('a visible lock rejects direct traversal, remote or unrelated interactions and forged unlock requests', () => {
   const g = game('alpha'), [p] = g.players
   const { gate, door, item } = visitGate(g, 'use')
+  if (!g.closedGate(p)) interact(g, p, item, 'toggle')
   assert.equal(doorIn(g.view(p.id, start), door).locked, true)
   assert.throws(() => interact(g, p, door, 'door'), { status: 400 })
   assert.throws(() => g.act(p.id, { type: 'unlock', id: gate.door }, start), { status: 400 })
@@ -95,11 +97,10 @@ test('a visible lock rejects direct traversal, remote or unrelated interactions 
   assert.equal(g.closedGate(p), gate)
 })
 
-test('matching read, write, drawer, power or pickup actions unlock once and survive dropping the key', () => {
+test('matching board actions and portable keys unlock once and survive dropping the key', () => {
   for (const [seed, count, type, action] of [
     ['test/53', 5, 'use', 'read'], ['test/53', 5, 'use', 'write'],
-    ['test/15', 5, 'use', 'drawer'],
-    ['alpha', 8, 'use', 'toggle'], ['alpha', 8, 'carry', 'pickup'],
+    ['alpha', 8, 'carry', 'pickup'],
   ]) {
     const g = game(seed, count), [p, peer] = g.players
     if(action==='write') {
@@ -130,6 +131,50 @@ test('matching read, write, drawer, power or pickup actions unlock once and surv
     interact(g, peer, door, 'door', start + 1300)
     assert.notEqual(peer.room, before)
   }
+})
+
+test('both appliance types can start on or off, independently opening or locking their door', () => {
+  const cases = { lamp: new Set(), fridge: new Set() }
+  for (let i = 0; i < 96; i++) {
+    const seed = 'power/' + i
+    const g = game(seed, 5), [actor, peer] = g.players
+    const { door, item } = visitGate(g, 'use')
+    if (!kinds[item.kind].switchable) continue
+    const snapshot = () => doorIn(g.view(peer.id, start), door)
+    const initial = snapshot()
+    cases[item.kind].add([item.on, !!initial.locked].join('/'))
+    const copy = game(seed, 5)
+    const replay = visitGate(copy, 'use')
+    assert.equal(replay.item.on, item.on)
+    assert.deepEqual(doorIn(copy.view('1', start), door), initial)
+    for (let n = 0; n < 4; n++) {
+      const wasLocked = !!snapshot().locked
+      interact(g, actor, item, 'toggle')
+      assert.equal(!!snapshot().locked, !wasLocked)
+      for (const p of [actor, peer]) {
+        assert.equal(p.events.at(-1).event, wasLocked ? 'unlock' : 'lock')
+      }
+      if (!wasLocked) assert.throws(() => interact(g, peer, door, 'door'), { status: 400 })
+    }
+    assert.deepEqual(snapshot(), initial)
+    if (initial.locked) interact(g, actor, item, 'toggle')
+    interact(g, peer, door, 'door')
+    assert.notEqual(peer.room, actor.room)
+  }
+  for (const states of Object.values(cases)) assert.equal(states.size, 4)
+})
+
+test('a drawer lock follows opening and closing the drawer without paying twice', () => {
+  const g = game('test/15', 5), [p] = g.players
+  const { door, item } = visitGate(g, 'use')
+  interact(g, p, item, 'drawer')
+  const coins = g.coins
+  assert.deepEqual(doorIn(g.view(p.id, start), door), door)
+  interact(g, p, item, 'drawer')
+  assert.throws(() => interact(g, p, door, 'door'), { status: 400 })
+  interact(g, p, item, 'drawer')
+  assert.equal(g.coins, coins)
+  assert.deepEqual(p.events.map(e => e.event), ['unlock', 'lock', 'unlock'])
 })
 
 test('a hidden door is indistinguishable from a nonexistent door before its stationary threshold', () => {
@@ -177,6 +222,17 @@ test('a powered clock creates two eras and locks propagate only from the past to
       assert.deepEqual(view.players, [])
       assert.equal(view.events.some(e => e.event === 'unlock'), first === 0 || p === future)
     }
+    // The past catches up to a switch already flipped in the present.
+    if (first === 1) interact(g, past, item, 'toggle', start + 10)
+    interact(g, past, item, 'toggle', start + 20)
+    for (const p of g.players) {
+      assert.equal(g.closedGate(p), gate)
+      const sounds = p.events.filter(e => e.event === 'unlock' || e.event === 'lock')
+      assert.deepEqual(sounds.map(e => e.event), ['unlock', 'lock'])
+    }
+    interact(g, future, item, 'toggle', start + 30)
+    assert.equal(g.closedGate(future), undefined)
+    assert.equal(g.closedGate(past), gate)
   }
 })
 
@@ -239,8 +295,8 @@ test('moving between rooms clears stale effects and sends the door sound only to
 })
 
 test('only a nearby attempt on a visible lock rattles the handle for others in the same era', () => {
-  const g = game('alpha', 8, 4), [actor, listener, past, far] = g.players
-  const { door, gate } = visitGate(g, 'use')
+  const g = game('lab-40', 8, 4), [actor, listener, past, far] = g.players
+  const { door, gate, item } = visitGate(g, 'use')
   past.past = true
   far.room = 0
   const room = actor.room
@@ -256,13 +312,14 @@ test('only a nearby attempt on a visible lock rattles the handle for others in t
   for (const p of [actor, past, far]) assert.deepEqual(p.events, [])
   assert.equal(actor.room, room)
   assert.equal(g.closedGate(actor), gate)
-  g.unlock(actor, gate, start + 100)
+  interact(g, actor, item, 'toggle', start + 100)
+  at(actor, door)
   tryDoor(600)
-  assert.deepEqual(listener.events.map(e => e.event), ['locked', 'unlock'])
+  assert.deepEqual(listener.events.map(e => e.event), ['locked', 'toggleOff', 'unlock'])
   assert.equal(actor.room, room, 'a delayed attempt must never take an unlocked door')
   const { door: hidden } = visitGate(g, 'wait')
   interact(g, actor, hidden, 'rattle', start + 700)
-  assert.deepEqual(listener.events.map(e => e.event), ['locked', 'unlock'])
+  assert.deepEqual(listener.events.map(e => e.event), ['locked', 'toggleOff', 'unlock'])
 })
 
 test('a solo explorer can complete every room count without carrying a side-route key', () => {

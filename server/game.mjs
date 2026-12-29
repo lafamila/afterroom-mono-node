@@ -76,7 +76,13 @@ export class Game {
   }
 
   closedGate(p,match=(_gate)=>true) {
-    return this.world.gates.get(p.room)?.find(g=>!this.opened[+p.past].has(g.door)&&match(g))
+    const layer=+p.past
+    return this.world.gates.get(p.room)?.find(gate=>{
+      if(!match(gate)) return false
+      if(!gate.state) return !this.opened[layer].has(gate.door)
+      const item=this.layers[layer].find(o=>o.id===gate.item)
+      return item?.[gate.state]!==gate.openWhen
+    })
   }
 
   sound(listener,event,source,now) {
@@ -86,14 +92,18 @@ export class Game {
     listener.events=listener.events.slice(-8)
   }
 
+  gateSound(room,gate,layer,open,now) {
+    const door=this.world.rooms[room].doors.find(d=>d.id===gate.door)
+    for(const listener of this.players) {
+      if(listener.room===room&&+listener.past===layer) this.sound(listener,open?'unlock':'lock',door,now)
+    }
+  }
+
   unlock(p,gate,now) {
-    const door=this.world.rooms[p.room].doors.find(d=>d.id===gate.door)
     for(const layer of p.past?[1,0]:[0]) {
-      if(this.opened[layer].has(door.id)) continue
-      this.opened[layer].add(door.id)
-      for(const listener of this.players) {
-        if(listener.room===p.room&&+listener.past===layer) this.sound(listener,'unlock',door,now)
-      }
+      if(this.opened[layer].has(gate.door)) continue
+      this.opened[layer].add(gate.door)
+      this.gateSound(p.room,gate,layer,true,now)
     }
   }
 
@@ -116,15 +126,23 @@ export class Game {
   }
 
   change(p,item,patch,now,event) {
-    Object.assign(item,patch)
-    if(p.past) {
-      const future=this.layers[0].find(o=>o.id===item.id)
-      if(future) Object.assign(future,patch)
-      else if(!item.container) this.layers[0].push({...item})
-    }
     for (const other of this.players) {
       if(other===p || other.room!==p.room || (!p.past && other.past)) continue
       this.sound(other,event,{x:p.x,z:p.z,kind:item.kind},now)
+    }
+    const gate=this.world.gates.get(p.room)?.find(g=>g.item===item.id&&g.state&&g.state in patch)
+    // The present may already match a change arriving from the past.
+    const apply=(target,layer)=>{
+      if(gate&&target[gate.state]!==patch[gate.state]) {
+        this.gateSound(p.room,gate,layer,patch[gate.state]===gate.openWhen,now)
+      }
+      Object.assign(target,patch)
+    }
+    apply(item,+p.past)
+    if(p.past) {
+      const future=this.layers[0].find(o=>o.id===item.id)
+      if(future) apply(future,0)
+      else if(!item.container) this.layers[0].push({...item})
     }
   }
 
@@ -357,7 +375,7 @@ export class Game {
       this.change(p,item,{text:clean(a.text,240)},now,'write')
     } else requireRule(a.type==='read'&&kind.writable,'할 수 없는 행동입니다.')
 
-    const gate=this.closedGate(p,g=>g.item===item.id)
+    const gate=this.closedGate(p,g=>!g.state&&g.item===item.id)
     if(gate && (gate.type==='carry'?p.held===item:gate.type==='use')) {
       this.unlock(p,gate,now)
     }

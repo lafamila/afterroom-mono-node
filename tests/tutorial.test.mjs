@@ -12,7 +12,7 @@ function tutorial(seed = 'practice') {
   const [p] = g.players
   function view() {
     const state = g.view(p.id, now)
-    assert.doesNotMatch(JSON.stringify(state), /"(past|era|timeline|route|links|to|gates|effect)":/)
+    assert.doesNotMatch(JSON.stringify(state), /"(past|fromPast|era|timeline|route|links|to|gates|openWhen|effect)":/)
     return state
   }
   const item = kind => view().objects.find(o => o.kind === kind)
@@ -66,31 +66,50 @@ test('tutorial side exits cannot be guessed, reached remotely or opened by unrel
   assert.deepEqual(g.view(p.id, 120_000).room.doors, initial.room.doors)
 })
 
-test('each seed fixes the two independent unlocks, in either order, with one chime per door', () => {
+test('seeded switches independently open, close and reopen their door in either order', () => {
   const assignments = new Set()
+  const powers = new Map(['0-lamp', '0-fridge', '2-lamp', '3-fridge'].map(id => [id, new Set()]))
   for (let i = 0; i < 32; i++) {
     const seed = 'practice/' + i
     const firstExit = []
+    let initialPower
     for (const [first, second] of [['lamp', 'fridge'], ['fridge', 'lamp']]) {
-      const { view, toggle } = tutorial(seed)
+      const { g, p, view, toggle, item, use, enter } = tutorial(seed)
+      const power = g.world.origins.filter(o => powers.has(o.id)).map(o => [o.id, o.on])
+      initialPower ??= power
+      assert.deepEqual(power, initialPower)
+      for (const [id, on] of power) powers.get(id).add(on)
+      const before = item(first).on
+      const initial = view().room.doors
+      assert.deepEqual(initial.map(d => [d.id, !!d.locked]), [['0-0', false], ['0-1', true]])
       toggle(first)
+      assert.equal(item(first).on, !before)
       const opened = openDoors(view())
       assert.equal(opened.length, 2)
       assert.equal(opened[0], '0-0')
       firstExit.push(opened[1])
-      const once = view().room.doors
-      toggle(first)
-      assert.deepEqual(view().room.doors, once)
-      assert.equal(view().events.filter(e => e.event === 'unlock').length, 1)
-      toggle(second)
+      const door = view().room.doors.find(d => d.id === opened[1])
       toggle(second)
       assert.deepEqual(openDoors(view()), ['0-0', '0-1', '0-2'])
-      assert.equal(view().events.filter(e => e.event === 'unlock').length, 2)
+      toggle(first)
+      assert.equal(item(first).on, before)
+      assert.deepEqual(view().room.doors.find(d => d.id === door.id), initial.find(d => d.id === door.id))
+      assert.deepEqual(openDoors(view()), ['0-0', door.id === '0-1' ? '0-2' : '0-1'])
+      assert.throws(() => use(door, 'door'), { status: 400 })
+      assert.equal(p.room, 0)
+      toggle(first)
+      assert.deepEqual(openDoors(view()), ['0-0', '0-1', '0-2'])
+      assert.deepEqual(view().events.map(e => [e.event, e.x]), [
+        ['unlock', door.x], ['unlock', -door.x], ['lock', door.x], ['unlock', door.x],
+      ])
+      enter(door.id)
+      assert.equal(p.room, door.id === '0-1' ? 2 : 3)
     }
     assert.notEqual(firstExit[0], firstExit[1])
     assignments.add(firstExit[0])
   }
   assert.deepEqual(assignments, new Set(['0-1', '0-2']))
+  for (const [id, observed] of powers) assert.deepEqual(observed, new Set([false, true]), id)
 })
 
 test('both loops return to the start with no era or route hints, even while carrying a powered device', () => {
