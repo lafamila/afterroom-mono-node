@@ -91,7 +91,7 @@ test('guest cookie restores the correct balance and stock after restart, without
   const initial = await user()
   const other = await peer()
   assert.notEqual(initial.me.id, other.me.id)
-  for (const kind of ['phone', 'radio', 'clock']) await user('buy', { kind, price: 0 }, 400)
+  for (const kind of ['phone', 'lamp', 'fridge']) await user('buy', { kind, price: 0 }, 400)
   assert.deepEqual((await user()).wallet, initial.wallet)
   await user('loadout', { items: [] }, 400)
   const bought = await user('buy', { kind: 'spray', price: 0, count: 99, id: other.me.id })
@@ -290,10 +290,88 @@ test('shop chalk enables board writing and a recovered clock can be packed and d
   assert.equal(win.wallet.items.chalk, 0)
   assert.equal(win.wallet.items.clock, 1)
   await user('reset')
-  await user('buy', { kind: 'clock' }, 400)
   await user('loadout', { items: ['clock'] })
   await user('start')
   const used = await user('deploy', { slot: 0 })
   assert.equal(used.game.me.held.kind, 'clock')
   assert.equal(used.wallet.items.clock, 0)
+})
+
+test('clock and radio purchases survive restart and deploy as working equipment in a shared match', async (t) => {
+  const { client, restart } = await fixture(t)
+  const host = client(),
+    peer = client()
+  const purchases = [
+    [host, 'clock', 7],
+    [peer, 'radio', 9],
+  ]
+  for (const [player, kind, price] of purchases) {
+    const initial = await player()
+    const { wallet } = await player('buy', { kind, price: 0, count: 99 })
+    assert.equal(wallet.coins, initial.wallet.coins - price)
+    assert.equal(wallet.items[kind], 1)
+    await player('buy', { kind: kind === 'clock' ? 'radio' : 'clock' }, 409)
+    assert.deepEqual((await player()).wallet, wallet)
+  }
+  await restart()
+  const { lobby } = await host('create')
+  await peer('join', { code: lobby.code })
+  for (const [player, kind] of purchases) {
+    const packed = await player('loadout', { items: [kind] })
+    assert.equal(packed.wallet.items[kind], 1)
+  }
+  await host('start')
+  for (const [player, kind, price] of purchases) {
+    const used = await player('deploy', { slot: 0 })
+    const held = used.game.me.held
+    assert.equal(held.kind, kind)
+    assert.equal(held.on, false)
+    assert.equal(used.wallet.items[kind], 0)
+    assert.equal(used.wallet.coins, 15 - price)
+    assert.deepEqual(used.game.me.bag, [null])
+    const powered = await player('toggle', { id: held.id })
+    assert.equal(powered.game.me.held.on, true)
+    const other = await (player === host ? peer : host)()
+    assert.deepEqual(other.game.players[0].held, powered.game.me.held)
+  }
+})
+
+test('purchased devices follow actual door routing and bridge chat without revealing the other explorer', async (t) => {
+  const { client, walkTo, advance } = await fixture(t)
+  const host = client(),
+    guest = client()
+  await host('buy', { kind: 'clock' })
+  await guest('buy', { kind: 'radio' })
+  const created = await host('create')
+  await guest('join', { code: created.lobby.code })
+  await host('settings', { seed: 'devices/3', count: 5, minutes: 0 })
+  await host('loadout', { items: ['clock'] })
+  await guest('loadout', { items: ['radio'] })
+  await host('start')
+  await walkTo(host, 0, -3.5)
+  await host('door', { id: '0-0' })
+  const clock = (await host('deploy', { slot: 0 })).game.me.held
+  const hear = await host('toggle', { id: clock.id })
+  assert.equal(hear.game.room.alarms[0].throughDoor, false)
+  assert.deepEqual((await guest()).game.room.alarms, [])
+  const near = await walkTo(guest, 0, -3.5)
+  assert.deepEqual(near.room.alarms, [{ x: 0, z: -4.5, throughDoor: true }])
+  const radio = (await guest('deploy', { slot: 0 })).game.me.held
+  // In this seed, the powered radio also changes the arrival era.
+  const shifted = await guest('toggle', { id: radio.id })
+  assert.deepEqual(shifted.game.room.alarms, [])
+  const arrival = await guest('door', { id: '0-0' })
+  assert.equal(arrival.game.room.id, hear.game.room.id)
+  assert.deepEqual(arrival.game.players, [])
+  assert.deepEqual(arrival.game.room.alarms, [])
+  await guest('chat', { text: '들리나요?' })
+  assert.equal((await host()).game.chat.at(-1).text, '들리나요?')
+  await host('chat', { text: '네' })
+  assert.equal((await guest()).game.chat.at(-1).text, '네')
+  await guest('toggle', { id: radio.id })
+  advance(500)
+  await host('chat', { text: '이제 안 들려요' })
+  assert.equal((await guest()).game.chat.length, 2)
+  advance(10000)
+  assert.deepEqual((await guest()).game.chat, [])
 })

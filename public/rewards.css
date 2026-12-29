@@ -8,7 +8,7 @@ dialog:has(.ar-rewards) {
   scrollbar-width: thin;
 }
 dialog:has(.ar-store) {
-  width: min(610px, 94vw);
+  width: min(880px, 94vw);
 }
 dialog:has(.ar-rewards) #content h2 {
   display: flex;
@@ -95,7 +95,7 @@ dialog:has(.ar-rewards) #content h2::before {
 }
 .ar-products {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
 }
 .ar-product {
@@ -411,14 +411,14 @@ dialog:has(.ar-rewards) #content h2::before {
     transform: translateY(-4px);
   }
 }
-@media (max-width: 610px) {
+@media (max-width: 700px) {
   .ar-products {
     grid-template-columns: 1fr;
     gap: 8px;
   }
   .ar-product {
-    padding: 10px;
-    grid-template-columns: clamp(54px, 17vw, 84px) 1fr auto;
+    padding: clamp(6px, 1dvh, 10px) 10px;
+    grid-template-columns: clamp(44px, min(17vw, 8dvh), 72px) 1fr auto;
     grid-template-rows: repeat(2, auto);
     column-gap: clamp(8px, 2.5vw, 14px);
     justify-items: start;
@@ -478,7 +478,7 @@ dialog:has(.ar-rewards) #content h2::before {
   }
 }
 
-@media (max-height: 650px) and (max-width: 610px) {
+@media (max-height: 650px) and (max-width: 700px) {
   dialog:has(.ar-rewards) {
     padding: 16px;
   }
@@ -501,7 +501,11 @@ dialog:has(.ar-rewards) #content h2::before {
   .ar-row {
     padding: 6px 0;
   }
-  .ar-footer {
-    margin-top: 14px;
+  .ar-footer,
+  .ar-link {
+    margin-top: 12px;
+  }
+  .ar-link {
+    min-height: 44px;
   }
 }

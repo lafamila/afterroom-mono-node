@@ -30,9 +30,13 @@ test('shop charges catalog prices, isolates balances and consumes exactly one ow
   const e = memory(t)
   const initial = e.wallet('a')
   assert.deepEqual(initial, { coins: 15, items: { spray: 0, notebook: 0, clock: 0, radio: 0, chalk: 0 } })
-  assert.deepEqual(Object.keys(catalog).sort(), ['chalk', 'notebook', 'spray'])
-  assert.equal(catalog.chalk.price, 3)
-  for (const kind of ['clock', 'radio']) assert.throws(() => e.buy('a', kind), { status: 400 })
+  assert.deepEqual(Object.fromEntries(Object.entries(catalog).map(([kind, { price }]) => [kind, price])), {
+    spray: 5,
+    notebook: 4,
+    chalk: 3,
+    clock: 7,
+    radio: 9,
+  })
   for (const bad of [undefined, null, [], {}, 'lamp', '__proto__', 'constructor', 'coins', '']) {
     assert.throws(() => e.buy('a', bad), { status: 400 })
     assert.throws(() => e.consume('a', bad), { status: 400 })
@@ -314,15 +318,15 @@ test('legacy SQLite wallets keep clocks and radios and gain an empty chalk slot 
   try {
     const existing = { coins: 23, items: { spray: 2, notebook: 1, clock: 1, radio: 1, chalk: 0 } }
     assert.deepEqual(e.wallet('a'), existing)
-    for (const kind of ['clock', 'radio']) assert.throws(() => e.buy('a', kind), { status: 400 })
-    assert.deepEqual(e.wallet('a'), existing)
+    assert.equal(e.buy('a', 'clock').items.clock, 2)
+    assert.equal(e.buy('a', 'radio').items.radio, 2)
     e.buy('a', 'chalk')
     const pack = ['clock', 'radio', 'chalk', 'spray', 'notebook']
     assert.deepEqual(e.validate('a', pack), pack)
     for (const kind of pack) e.consume('a', kind)
     assert.deepEqual(e.wallet('a'), {
-      coins: 20,
-      items: { spray: 1, notebook: 0, clock: 0, radio: 0, chalk: 0 },
+      coins: 4,
+      items: { spray: 1, notebook: 0, clock: 1, radio: 1, chalk: 0 },
     })
     e.finish('salvage', [roster[0]], 0, ['radio', 'clock', 'chalk'], start)
   } finally {
@@ -331,8 +335,8 @@ test('legacy SQLite wallets keep clocks and radios and gain an empty chalk slot 
   const restored = new Economy(dir)
   try {
     assert.deepEqual(restored.wallet('a'), {
-      coins: 20,
-      items: { spray: 1, notebook: 0, clock: 1, radio: 1, chalk: 1 },
+      coins: 4,
+      items: { spray: 1, notebook: 0, clock: 2, radio: 2, chalk: 1 },
     })
     assert.deepEqual(restored.validate('a', ['clock', 'radio']), ['clock', 'radio'])
   } finally {
