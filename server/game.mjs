@@ -3,7 +3,7 @@ import { canWrite, distance, kinds, reachable, smallItems, speed, sprayCapacity,
 import { meterPaint } from '../public/paint-budget.mjs'
 import { paintHit, paintPoint } from '../public/walls.mjs'
 
-import { arrivalPose, canPlace, displayObject, drawerContent, initialItems, recoveredItems } from './interactions.mjs'
+import { arrivalPose, rendezvousPose, canPlace, displayObject, drawerContent, initialItems, recoveredItems } from './interactions.mjs'
 
 export function requireRule(ok,message,status=400) {
   if (!ok) throw Object.assign(new Error(message),{status})
@@ -45,7 +45,7 @@ export class Game {
     this.players=members.map(({id,name,loadout},i)=>({
       id,name,...(this.tutorial?{x:0,z:6,yaw:0}:spawn(i)),
       bag:this.tutorial?[]:[...(loadout??[])],
-      room:0,past:false,held:null,stillSince:now,lastMove:now,budget:.2,chat:[],events:[]
+      room:0,past:false,jumps:0,held:null,stillSince:now,lastMove:now,budget:.2,chat:[],events:[]
     }))
     this.layers=[structuredClone(this.origins),structuredClone(this.origins)]
     this.opened=[new Set(),new Set()]
@@ -209,6 +209,25 @@ export class Game {
     this.check(now)
   }
 
+  teleport(p,action,now) {
+    const phone=p.held
+    requireRule(phone?.kind==='mobile'&&phone.id===action.id,'휴대폰을 손에 들어야 합니다.')
+    const target=this.players.find(other=>other.id===action.targetId&&other!==p)
+    requireRule(target && (!this.ops.online||this.ops.online(target.id,now)), '연결할 수 없는 동료입니다.')
+    const {room,past}=target
+    const occupants=this.players.filter(other=>other!==p&&other.room===room&&other.past===past)
+    const pose=rendezvousPose(this.world.rooms[room],this.objects(target),occupants,target)
+    requireRule(pose,'동료 옆에 설 공간이 없습니다.')
+    // A single physical handset can only complete one call across both eras.
+    for(const layer of this.layers) {
+      const index=layer.findIndex(o=>o.id===phone.id)
+      if(index>=0) layer.splice(index,1)
+    }
+    this.world.effects.delete(phone.id)
+    Object.assign(p,pose,{room,past,held:null,jumps:p.jumps+1,events:[],stillSince:now,lastMove:now,budget:0})
+    this.check(now)
+  }
+
   audible(a,b) {
     if(a.past!==b.past) {
       return a.room===b.room && (this.powered(a,'radio').length>0||this.powered(b,'radio').length>0)
@@ -256,6 +275,7 @@ export class Game {
       }
       return
     }
+    if(a.type==='teleport') return this.teleport(p,a,now)
     if(a.type==='door') return this.enter(p,a.id,now)
     if(a.type==='spray') return this.spray(p,a,now)
     if(a.type==='deploy') {
@@ -424,7 +444,7 @@ export class Game {
     return {
       tutorial:this.tutorial,coins:this.coins,started:this.started,deadline:this.deadline,result:this.result,ended:this.ended,
       reached:this.players.filter(p=>rooms[p.room].goal).length,
-      room:{...room,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{x:me.x,z:me.z,yaw:me.yaw,held:me.held,bag:me.bag},
+      room:{...room,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{x:me.x,z:me.z,yaw:me.yaw,held:me.held,bag:me.bag,jumps:me.jumps},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
         .map(p=>({id:p.id,name:p.name,x:p.x,z:p.z,yaw:p.yaw,held:p.held})),
       objects:this.objects(me).map(o=>displayObject(o,this.layers[+me.past],rooms[me.room].goal?

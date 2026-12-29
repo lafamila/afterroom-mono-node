@@ -948,3 +948,43 @@ kbd:last-of-type {
     max-width: 40vw;
   }
 }
+
+.dial-head {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 10px 0 18px;
+  border-bottom: 1px solid var(--line);
+}
+.dial-head img {
+  width: 80px;
+  height: 80px;
+}
+#content .dial-head p {
+  margin: 5px 0 0;
+  font-size: 14px;
+}
+#contacts {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+}
+#contacts button {
+  padding: 14px;
+  min-height: 52px;
+  justify-content: space-between;
+  border: 1px solid #a1e9da42;
+  background: #65ffdb0c;
+  border-radius: 4px;
+  text-align: left;
+}
+#contacts button:hover:not(:disabled) {
+  background: #65ffdb21;
+}
+#contacts span {
+  overflow-wrap: anywhere;
+}
+#contacts small {
+  color: #8ceacf;
+  white-space: nowrap;
+}

@@ -9,9 +9,10 @@ export const kinds = {
   clock: {name:'자명종', radius:.18, height:.36, portable:true, switchable:true},
   chair: {name:'의자', radius:.39, height:.9, portable:true},
   cabinet: {name:'서랍장', radius:.55, height:1.4, pushable:true},
+  mobile: {name:'휴대폰', radius:.12, height:.38, portable:true},
   phone: {name:'전화기', radius:.5, height:1.23}
 }
-export const smallItems = ['spray','notebook','clock','radio','chalk']
+export const smallItems = ['spray','notebook','clock','radio','chalk','mobile']
 export const sprayCapacity = 12
 export const canWrite = (item, held) => kinds[item.kind].writable && (item.kind!=='board'||held?.kind==='chalk')
 export const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)

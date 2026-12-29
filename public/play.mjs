@@ -28,6 +28,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     canvas.classList.toggle('painting', enabled)
   }
   let game,
+    myId,
     lobby,
     scene,
     loading,
@@ -75,11 +76,13 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
 
   function update(state) {
     const g = state.game
-    host = state.me.id === state.lobby.host
+    myId = state.me.id
+    host = myId === state.lobby.host
     lobby = state.lobby
     offset = state.now - Date.now()
     const fresh = game?.started !== g.started
-    if (fresh || game.room.id !== g.room.id) {
+    const jumped = !fresh && game.me.jumps !== g.me.jumps
+    if (fresh || jumped || game.room.id !== g.room.id) {
       Object.assign(camera, g.me, { pitch: 0 })
       dx = dz = 0
       target = null
@@ -130,6 +133,14 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     camera.held = g.me.held
     game = g
     if (fresh && !touch.matches && navigator.userActivation?.isActive && document.hasFocus()) lockMouse()
+    if (jumped) {
+      if ($('contacts') && dialog.open) close()
+      audio.play('invite')
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        canvas.animate([{ filter: 'blur(7px) brightness(1.7)' }, { filter: 'none' }], 360)
+      }
+    }
+    if (dialog.open && $('contacts') && !g.result) refreshContacts()
     $('room').hidden = !g.room.goal
     $('practice').hidden = !g.tutorial || g.room.goal
     $('practice').textContent = touch.matches
@@ -219,6 +230,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
 
   function useLabel(item) {
     if (!item.kind) return '문 열기'
+    if (item.kind === 'mobile') return !camera.held || camera.held.id === item.id ? '사용하기' : ''
     if (item.kind === 'phone') return item.ringing ? '전화 받기' : ''
     if (item.kind === 'cabinet') return item.open ? '닫기' : '열기'
     if (item.kind === 'spray' && camera.held?.id === item.id) return '분사'
@@ -451,6 +463,59 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (text && (await send('chat', { text }))) audio.play('chat')
   }
 
+  function refreshContacts() {
+    const list = $('contacts')
+    if (game.me.held?.id !== list.dataset.phone) return close()
+    const others = lobby.players.filter((p) => p.id !== myId)
+    const buttons = others
+      .map(
+        (p) =>
+          '<button data-peer="' +
+          escape(p.id) +
+          '" ' +
+          (p.online ? '' : 'disabled') +
+          '><span>' +
+          escape(p.name) +
+          '</span><small>' +
+          (p.online ? '이동 →' : '재연결 중') +
+          '</small></button>',
+      )
+      .join('')
+    const html = buttons || '<p>함께 탐사 중인 동료가 없습니다.</p>'
+    if (list.dataset.roster !== html) {
+      list.dataset.roster = html
+      list.innerHTML = html
+    }
+  }
+
+  async function useMobile(item) {
+    clear()
+    transit = true
+    if (pending) await pending
+    await flush()
+    if (!camera.held) await send('pickup', { id: item.id })
+    transit = false
+    if (!active() || camera.held?.id !== item.id) return
+    open(
+      '휴대폰',
+      '<div class="dial-head"><img src="/shop-art/mobile.svg" alt="">' +
+        '<div><strong>동료에게 이동</strong><p>이동하면 휴대폰이 소모됩니다.</p></div></div>' +
+        '<div id="contacts"></div><button class="secondary" id="hangup">취소</button>',
+    )
+    const list = $('contacts')
+    list.dataset.phone = item.id
+    refreshContacts()
+    $('hangup').onclick = close
+    list.onclick = async (e) => {
+      const button = e.target.closest('button[data-peer]')
+      if (!button || button.disabled || transit) return
+      transit = true
+      audio.play('toggleOn', 'mobile')
+      await send('teleport', { id: item.id, targetId: button.dataset.peer })
+      transit = false
+    }
+  }
+
   async function interact(code) {
     if (!active()) return
     if (code === 'Enter') return beginChat()
@@ -470,6 +535,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     }
     if ((code === 'KeyE' || code === 'KeyR') && !useLabel(item)) return
     if (item.locked) return
+    if (item.kind === 'mobile' && (code === 'KeyR' || code === 'KeyE')) return useMobile(item)
     if (kind?.writable && code !== 'KeyF' && code !== 'KeyQ') {
       clear()
       transit = true
@@ -564,7 +630,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     drawing = source
     if (!sampleCenter()) toast('가까운 벽이나 바닥을 조준하세요.')
   }
-  const fromTouch = event => event.sourceCapabilities?.firesTouchEvents
+  const fromTouch = (event) => event.sourceCapabilities?.firesTouchEvents
   canvas.onmousedown = (e) => {
     if (!active() || e.button !== 0 || fromTouch(e)) return
     if (!captured) lockMouse()

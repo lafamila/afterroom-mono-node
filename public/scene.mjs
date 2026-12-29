@@ -15,7 +15,9 @@ async function loadModel(name) {
     vertices.set(normals.slice(p, p + 3), k + 3)
     vertices.set(colors.slice(p, p + 3), k + 6)
     if (name === 'phone' && p / 3 >= handsetFirst) vertices[k + 9] = 1
-    vertices[k + 11] = Material.plain
+    // The Blender LCD material is #5efbd7, exported with three decimal places.
+    const lcd = name === 'mobile' && colors[p] === .369 && colors[p + 1] === .984 && colors[p + 2] === .843
+    vertices[k + 11] = lcd ? Material.lit : Material.plain
   }
   return { vertices, indices }
 }
@@ -32,8 +34,8 @@ function flat(w, d, layer) {
   return mesh
 }
 
-const drawerSizes = { chalk: 1.2, radio: .94, clock: 1, notebook: 1.16, spray: .9 }
-const carrySizes = { chalk: .9, radio: .62, clock: .8, notebook: .93, chair: .38, spray: .85 }
+const drawerSizes = { mobile: 1.1, chalk: 1.2, radio: .94, clock: 1, notebook: 1.16, spray: .9 }
+const carrySizes = { mobile: 1, chalk: .9, radio: .62, clock: .8, notebook: .93, chair: .38, spray: .85 }
 
 export async function createScene(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })

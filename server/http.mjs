@@ -223,6 +223,7 @@ export function gameServer(env = process.env) {
         }))
         const matchId = token()
         l.game = new Game(l.settings, roster, now, {
+          online: (id, at) => l.members.some(m=>m.me.id===id && at-m.active<15000),
           consume: (id, kind) => economy.consume(id, kind),
           // Each survivor gets a base coin even if no drawers were searched.
           finish: (members, coins, loot, time) =>

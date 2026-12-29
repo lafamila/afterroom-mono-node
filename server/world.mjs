@@ -109,6 +109,7 @@ export function tutorialWorld() {
   }))
   const origins=[
     prop(0,'cabinet',-2.3,3.6,.5),prop(0,'fridge',2.3,3.6,-.5),
+    prop(0,'mobile',-1.3,1.8,.4),
     prop(0,'radio',-2.6,.6,.45),prop(0,'spray',2.6,.6,-.45),
     prop(0,'chair',-5.8,-1,.8),prop(0,'lamp',5.8,-1,-.8),
     prop(0,'notebook',-2.6,-2.4,.4),prop(0,'clock',2.6,-2.4,-.4),
@@ -180,5 +181,10 @@ export function generate(seed,count) {
     origins.push(box)
     effects.set(box.id,['shift','redirect','relay',null][chalk(4)])
   }
+  const mobile=randomSource('mobile/'+seed)
+  const room=route[1+mobile(route.length-2)]
+  const handset=prop(room,'mobile',-1.04,1.02+mobile(26)/100,Math.PI/2)
+  origins.push(handset)
+  effects.set(handset.id,['shift','redirect','relay',null][mobile(4)])
   return stockDrawers({rooms,links,origins,route,effects,interference,gates},seed)
 }

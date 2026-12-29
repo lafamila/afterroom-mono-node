@@ -1,4 +1,4 @@
-import { distance, fits, kinds, smallItems, sprayCapacity } from '../public/rules.mjs'
+import { distance, fits, kinds, reachable, smallItems, sprayCapacity } from '../public/rules.mjs'
 
 // A directed edge need not have a reciprocal edge. Use the matching return
 // doorway when possible, otherwise use a stable visible threshold.
@@ -20,6 +20,20 @@ export function arrivalPose(world, from, exit, room, objects, nearby) {
     }
   if (!fallback) throw new Error('Door clearance invariant failed')
   return fallback
+}
+
+// Search outward from the recipient, staying on their side of walls and clear of teammates.
+export function rendezvousPose(room, objects, players, target) {
+  for (const radius of [0.95, 0.68, 1.35, 1.6]) {
+    for (let i = 0; i < 16; i++) {
+      const angle = target.yaw + (i * Math.PI) / 8
+      const point = { x: target.x + radius * Math.sin(angle), z: target.z - radius * Math.cos(angle) }
+      if (!fits(room, objects, point) || !reachable(room, target, point)) continue
+      if (players.some((other) => distance(other, point) < 0.55)) continue
+      return { ...point, yaw: angle + Math.PI }
+    }
+  }
+  return null
 }
 
 export function initialItems(world) {
