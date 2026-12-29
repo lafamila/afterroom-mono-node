@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
 import { join } from 'node:path'
 import test from 'node:test'
 import { catalog } from '../public/catalog.mjs'
@@ -28,7 +29,10 @@ function disk(t) {
 test('shop charges catalog prices, isolates balances and consumes exactly one owned item', (t) => {
   const e = memory(t)
   const initial = e.wallet('a')
-  assert.deepEqual(initial, { coins: 15, items: { spray: 0, notebook: 0, clock: 0, radio: 0 } })
+  assert.deepEqual(initial, { coins: 15, items: { spray: 0, notebook: 0, clock: 0, radio: 0, chalk: 0 } })
+  assert.deepEqual(Object.keys(catalog).sort(), ['chalk', 'notebook', 'spray'])
+  assert.equal(catalog.chalk.price, 3)
+  for (const kind of ['clock', 'radio']) assert.throws(() => e.buy('a', kind), { status: 400 })
   for (const bad of [undefined, null, [], {}, 'lamp', '__proto__', 'constructor', 'coins', '']) {
     assert.throws(() => e.buy('a', bad), { status: 400 })
     assert.throws(() => e.consume('a', bad), { status: 400 })
@@ -36,8 +40,9 @@ test('shop charges catalog prices, isolates balances and consumes exactly one ow
   assert.deepEqual(e.wallet('a'), initial)
   assert.equal(e.buy('a', 'spray').coins, 15 - catalog.spray.price)
   assert.equal(e.buy('a', 'spray').items.spray, 2)
+  assert.equal(e.buy('a', 'chalk').items.chalk, 1)
   const bought = e.wallet('a')
-  assert.throws(() => e.buy('a', 'radio'), { status: 409 })
+  assert.throws(() => e.buy('a', 'chalk'), { status: 409 })
   assert.throws(() => e.consume('a', 'notebook'), { status: 409 })
   assert.deepEqual(e.wallet('a'), bought)
   assert.equal(e.consume('a', 'spray').items.spray, 1)
@@ -79,7 +84,10 @@ test('solo awards and equal-only multiplayer payouts finish immediately, and rep
     loot,
   )
   assert.ok(solo.results.every((r) => r.winnerId === 'a' && !r.tied))
-  assert.deepEqual(e.wallet('a'), { coins: 25, items: { spray: 2, notebook: 0, clock: 0, radio: 1 } })
+  assert.deepEqual(e.wallet('a'), {
+    coins: 25,
+    items: { spray: 2, notebook: 0, clock: 0, radio: 1, chalk: 0 },
+  })
   e.finish('even', roster, 9, [], start)
   assert.equal(e.settlement('even', 'b', start).phase, 'done')
   assert.equal(e.settlement('even', 'a', start).share, 3)
@@ -214,8 +222,8 @@ test('timeout honors only the tied leaders, and abandoned votes still distribute
 test('two connections can resume an interrupted draw without duplicating credits', (t) => {
   const dir = disk(t)
   const first = new Economy(dir)
-  first.buy('b', 'clock')
-  first.consume('b', 'clock')
+  first.buy('b', 'chalk')
+  first.consume('b', 'chalk')
   first.finish('durable', roster, 4, ['notebook'], start)
   for (const p of roster) first.vote('durable', p.id, 0, 'b', start + 1000)
   first.close()
@@ -226,7 +234,7 @@ test('two connections can resume an interrupted draw without duplicating credits
     reopened.tick(start + 4000)
     second.tick(start + 4000)
     second.finish('durable', roster, 400, ['radio'], start + 4000)
-    assert.equal(second.wallet('b').coins, 15 - catalog.clock.price + 2)
+    assert.equal(second.wallet('b').coins, 15 - catalog.chalk.price + 2)
     assert.equal(second.wallet('a').coins, 16)
     reopened.buy('a', 'spray')
     second.consume('a', 'spray')
@@ -286,4 +294,48 @@ test('a new Node process can resume ballots and inventory after the first proces
   assert.equal(after.b.items.spray, 1)
   assert.equal(after.view.phase, 'done')
   assert.equal(after.view.results[0].winnerId, 'a')
+})
+
+test('legacy SQLite wallets keep clocks and radios and gain an empty chalk slot without a migration', (t) => {
+  const dir = disk(t)
+  const legacy = new DatabaseSync(join(dir, 'afterroom.sqlite'))
+  try {
+    legacy.exec(
+      'CREATE TABLE wallets (player TEXT PRIMARY KEY, coins INTEGER NOT NULL CHECK(coins >= 0), items TEXT NOT NULL) STRICT',
+    )
+    legacy
+      .prepare('INSERT INTO wallets VALUES (?,?,?)')
+      .run('a', 23, JSON.stringify({ spray: 2, notebook: 1, clock: 1, radio: 1 }))
+  } finally {
+    legacy.close()
+  }
+
+  const e = new Economy(dir)
+  try {
+    const existing = { coins: 23, items: { spray: 2, notebook: 1, clock: 1, radio: 1, chalk: 0 } }
+    assert.deepEqual(e.wallet('a'), existing)
+    for (const kind of ['clock', 'radio']) assert.throws(() => e.buy('a', kind), { status: 400 })
+    assert.deepEqual(e.wallet('a'), existing)
+    e.buy('a', 'chalk')
+    const pack = ['clock', 'radio', 'chalk', 'spray', 'notebook']
+    assert.deepEqual(e.validate('a', pack), pack)
+    for (const kind of pack) e.consume('a', kind)
+    assert.deepEqual(e.wallet('a'), {
+      coins: 20,
+      items: { spray: 1, notebook: 0, clock: 0, radio: 0, chalk: 0 },
+    })
+    e.finish('salvage', [roster[0]], 0, ['radio', 'clock', 'chalk'], start)
+  } finally {
+    e.close()
+  }
+  const restored = new Economy(dir)
+  try {
+    assert.deepEqual(restored.wallet('a'), {
+      coins: 20,
+      items: { spray: 1, notebook: 0, clock: 1, radio: 1, chalk: 1 },
+    })
+    assert.deepEqual(restored.validate('a', ['clock', 'radio']), ['clock', 'radio'])
+  } finally {
+    restored.close()
+  }
 })

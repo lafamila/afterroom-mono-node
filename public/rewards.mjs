@@ -1,11 +1,12 @@
 import { catalog } from './catalog.mjs'
+import { kinds, smallItems } from './rules.mjs'
 
 const coin = '<span class="ar-coin" aria-hidden="true"></span>'
 const amount = (n) => coin + '<b>' + n + '</b> 코인'
-const itemName = (kind) => (kind === 'coin' ? '1 코인' : catalog[kind].name)
+const itemName = (kind) => (kind === 'coin' ? '1 코인' : kinds[kind].name)
 const art = (kind) =>
   kind === 'coin' ? coin : '<img alt="" draggable="false" src="/shop-art/' + kind + '.svg">'
-const kinds = Object.keys(catalog)
+const forSale = Object.keys(catalog)
 
 function elapsed(game) {
   const seconds = Math.max(0, Math.floor((game.ended - game.started) / 1000))
@@ -25,7 +26,7 @@ export function createRewards({ $, audio, send, open, close, toast, escape }) {
 
   function shop() {
     if (!state?.wallet || state.game) return
-    const goods = kinds
+    const goods = forSale
       .map((kind) => {
         const { name, price } = catalog[kind]
         return `<div class="ar-product">
@@ -60,14 +61,14 @@ export function createRewards({ $, audio, send, open, close, toast, escape }) {
 
   function loadout() {
     if (!state?.lobby || state.game) return
-    const rows = kinds
+    const rows = smallItems
       .map(
         (kind) => `
-      <div class="ar-row">
-        ${art(kind)}<div><strong>${catalog[kind].name}</strong><small id="ar-owned-${kind}"></small></div>
-        <button data-unpack="${kind}" aria-label="${catalog[kind].name} 한 개 빼기">−</button>
+      <div class="ar-row" id="ar-row-${kind}">
+        ${art(kind)}<div><strong>${kinds[kind].name}</strong><small id="ar-owned-${kind}"></small></div>
+        <button data-unpack="${kind}" aria-label="${kinds[kind].name} 한 개 빼기">−</button>
         <b id="ar-qty-${kind}">0</b>
-        <button data-pack="${kind}" aria-label="${catalog[kind].name} 한 개 추가">+</button>
+        <button data-pack="${kind}" aria-label="${kinds[kind].name} 한 개 추가">+</button>
       </div>`,
       )
       .join('')
@@ -104,7 +105,7 @@ export function createRewards({ $, audio, send, open, close, toast, escape }) {
         $('ar-owned-' + kind).animate([{ color: '#ffce79', transform: 'translateY(-3px)' }, {}], {
           duration: reduced.matches ? 0 : 440,
         })
-        $('ar-status').textContent = catalog[kind].name + ' 구매 완료'
+        $('ar-status').textContent = kinds[kind].name + ' 구매 완료'
       }
     }
   }
@@ -140,19 +141,25 @@ export function createRewards({ $, audio, send, open, close, toast, escape }) {
       for (const button of panel.querySelectorAll('[data-pack],[data-unpack]')) {
         const { pack, unpack } = button.dataset
         button.disabled =
-          busy || (pack ? items.length >= 5 || count(pack) >= wallet.items[pack] : !count(unpack))
+          busy || (pack ? items.length >= 5 || count(pack) >= (wallet.items[pack] ?? 0) : !count(unpack))
       }
       $('ar-ready').disabled = busy
-      for (const kind of kinds) $('ar-qty-' + kind).textContent = count(kind)
+      for (const kind of smallItems) {
+        $('ar-row-' + kind).hidden = !Object.hasOwn(catalog, kind) && !wallet.items[kind]
+        $('ar-qty-' + kind).textContent = count(kind)
+      }
     } else return
-    for (const kind of kinds) $('ar-owned-' + kind).textContent = '보유 ' + wallet.items[kind] + '개'
+    for (const kind of smallItems) {
+      const owned = $('ar-owned-' + kind)
+      if (owned) owned.textContent = '보유 ' + (wallet.items[kind] ?? 0) + '개'
+    }
   }
 
   function update(next) {
     const changed =
       state?.wallet?.coins !== next.wallet?.coins ||
       next.loadout?.join() !== state?.loadout?.join() ||
-      kinds.some((k) => next.wallet?.items[k] !== state?.wallet?.items[k])
+      smallItems.some((k) => next.wallet?.items[k] !== state?.wallet?.items[k])
     state = next
     serverOffset = state.now - Date.now()
     if (!next.game?.result) {

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="paper" x2=".5" y2="1"><stop stop-color="#50a799"/><stop offset=".5" stop-color="#16756b"/><stop offset="1" stop-color="#124c49"/></linearGradient>
+    <linearGradient id="chalk"><stop stop-color="#c8bfa6"/><stop offset=".3" stop-color="#fffdf1"/><stop offset=".6" stop-color="#f1eedc"/><stop offset="1" stop-color="#aaa895"/></linearGradient>
+    <g id="stick">
+      <path d="M0 0h11v48H0z" fill="url(#chalk)"/>
+      <ellipse cx="5.5" rx="5.5" ry="2.1" fill="#fffef4" stroke="#dad7c9" stroke-width=".7"/>
+      <path d="M2 8h2m2-4 2 1M1 26h3" stroke="#b9b6a0" opacity=".65"/>
+    </g>
+  </defs>
+  <g transform="rotate(-10 60 60)">
+    <path fill="#18554d" d="M22 39l10-22 58-4 5 84-13 9-60-5z"/>
+    <path fill="#dbbf83" d="M21 37 34 26l60 1-13 18z"/>
+    <path fill="#153f3c" d="m23 38 12-9 57 1-10 14z"/>
+    <use href="#stick" x="34" y="14" transform="rotate(-4 39 56)"/>
+    <use href="#stick" x="47" y="20"/>
+    <use href="#stick" x="59" y="9" transform="rotate(4 64 56)"/>
+    <use href="#stick" x="71" y="18" transform="rotate(9 76 56)"/>
+    <use href="#stick" x="27" y="26"/>
+    <use href="#stick" x="39" y="22"/>
+    <use href="#stick" x="51" y="29"/>
+    <use href="#stick" x="63" y="26"/>
+    <path d="m80 42 14-14v68l-14 11z" fill="#154439"/>
+    <path d="m22 37 59 5v65l-59-6z" fill="url(#paper)" stroke="#255349" stroke-width="1.5"/>
+    <path d="m22 44 59 5m-59 44 59 6" stroke="#ffb236" stroke-width="2.5"/>
+    <path d="m22 37-8-8 12-10 7 8M81 42l7-10 13-11-7 12" fill="#ffb236"/>
+    <path d="M28 50l47 4v36l-47-4z" fill="#124c49" stroke="#ffb236" stroke-width="3"/>
+    <path d="m36 74 7-17h6l-7 18zm10 1 7-17h6l-7 18zm10 1 7-17h6l-7 18z" fill="#fff9e6"/>
+    <path d="m34 80 35 3" stroke="#d3cc93" stroke-width="3"/>
+    <path d="m81 49 13-12m-13 62 13-11" stroke="#c98326" stroke-width="2.3"/>
+    <path d="M24 39v58m55-53v60" stroke="#f0ffcb" opacity=".34"/>
+  </g>
+</svg>

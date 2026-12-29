@@ -3,18 +3,19 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { catalog } from '../public/catalog.mjs'
+import { smallItems } from '../public/rules.mjs'
 
 const voteMs = 18_000
 const drawMs = 3_000
-const emptyItems = Object.fromEntries(Object.keys(catalog).map((kind) => [kind, 0]))
+// Previously purchased and salvaged equipment remains usable when it leaves the shop.
+const emptyItems = Object.fromEntries(smallItems.map((kind) => [kind, 0]))
 
 function check(ok, message, status = 400) {
   if (!ok) throw Object.assign(new Error(message), { status })
 }
 
-function item(kind) {
-  check(typeof kind === 'string' && Object.hasOwn(catalog, kind), '등록되지 않은 아이템입니다.')
-  return catalog[kind]
+function requireItem(kind) {
+  check(smallItems.includes(kind), '등록되지 않은 아이템입니다.')
 }
 
 function participant(match, id) {
@@ -103,7 +104,9 @@ export class Economy {
   }
 
   buy(id, kind) {
-    const { price } = item(kind)
+    requireItem(kind)
+    check(Object.hasOwn(catalog, kind), '상점에서 판매하지 않는 아이템입니다.')
+    const { price } = catalog[kind]
     return this.#transaction(() => this.#change(id, -price, kind, 1))
   }
 
@@ -111,14 +114,14 @@ export class Economy {
     check(Array.isArray(loadout) && loadout.length <= 5, '아이템은 5개까지 가져갈 수 있습니다.')
     const { items } = this.wallet(id)
     for (const kind of loadout) {
-      item(kind)
+      requireItem(kind)
       check(--items[kind] >= 0, '보유 수량보다 많이 선택했습니다.', 409)
     }
     return [...loadout]
   }
 
   consume(id, kind) {
-    item(kind)
+    requireItem(kind)
     return this.#transaction(() => this.#change(id, 0, kind, -1))
   }
 
@@ -138,7 +141,7 @@ export class Economy {
       })
       check(new Set(roster.map((m) => m.id)).size === roster.length, '중복 참가자입니다.')
       check(Number.isSafeInteger(coins) && coins >= 0 && Array.isArray(loot), '보상 정보를 확인하세요.')
-      for (const kind of loot) item(kind)
+      for (const kind of loot) requireItem(kind)
       const share = Math.floor(coins / roster.length)
       const prizes = [...Array(coins % roster.length).fill('coin'), ...loot]
       const match = {
