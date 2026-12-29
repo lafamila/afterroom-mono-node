@@ -68,7 +68,7 @@ function doorRules(seed,route,rooms,links,origins) {
       const next=route[route.indexOf(id)+1]
       const forward=doors[links[id].findIndex(edge=>edge.to===next)]
       if(type==='wait') {
-        rules.set(id,{type,door:forward.id,delay:6000+1000*draw(5)})
+        rules.set(id,[{type,door:forward.id,hidden:true,delay:6000+1000*draw(5)}])
         continue
       }
       const items=origins.filter(o=>o.room===id)
@@ -77,7 +77,7 @@ function doorRules(seed,route,rooms,links,origins) {
       const key=pick(carry||choices.length?choices:items.filter(o=>o.kind==='cabinet'||o.kind==='board'))
       if(!key) continue
       const door=pick(carry?doors.filter(d=>d!==forward):doors)
-      rules.set(id,{type,door:door.id,item:key.id})
+      rules.set(id,[{type,door:door.id,item:key.id}])
     }
   }
   return rules
@@ -94,19 +94,37 @@ function stockDrawers(world,seed,practice=false) {
   for(const item of world.origins) {
     if(item.kind==='spray') item.remaining=sprayCapacity
     if(item.kind!=='cabinet') continue
-    const kind=practice?'clock':draw(100)<42?drawerItems[draw(drawerItems.length)]:null
+    const kind=practice
+      ? (item.room===0?'clock':null)
+      : (draw(100)<42?drawerItems[draw(drawerItems.length)]:null)
     stock.set(item.id,{coins:practice?0:3+draw(10),kind})
     item.open=false
-    if(kind) world.effects.set(item.id+'-inside',['shift','redirect','relay',null][draw(4)])
+    if(kind&&!practice) world.effects.set(item.id+'-inside',['shift','redirect','relay',null][draw(4)])
   }
   return {...world,stock}
 }
 
-export function tutorialWorld() {
-  const rooms=[18,10].map((w,id)=>({
+export function tutorialWorld(seed=Math.random()) {
+  const rooms=[18,10,10,9].map((w,id)=>({
     id,w,d:w,doors:[{id:id+'-0',x:0,z:-w/2,yaw:0}],goal:id===1,
-    rects:floor(w,w,0),theme:0,seed:417+id
+    rects:floor(w,w,id===3?1:0),theme:[0,5,1,3][id],seed:417+id
   }))
+  rooms[0].doors.push(
+    {id:'0-1',x:9,z:0,yaw:Math.PI/2},
+    {id:'0-2',x:-9,z:0,yaw:-Math.PI/2}
+  )
+  const [unlock,reveal]=shuffle(['0-fridge','0-lamp'],randomSource('tutorial/'+seed))
+  const gates=new Map([[0,[
+    {type:'use',door:'0-1',item:unlock},
+    {type:'use',door:'0-2',item:reveal,hidden:true}
+  ]]])
+  // Both paths visit the same physical room 2. Its sole exit changes with the era.
+  const links=[
+    [{to:1,past:false},{to:2,past:true},{to:3,past:false}],
+    [{to:0,past:false}],
+    [{to:0,fromPast:3,past:false}],
+    [{to:2,past:false}]
+  ]
   const origins=[
     prop(0,'cabinet',-2.3,3.6,.5),prop(0,'fridge',2.3,3.6,-.5),
     prop(0,'mobile',-1.3,1.8,.4),
@@ -114,10 +132,15 @@ export function tutorialWorld() {
     prop(0,'chair',-5.8,-1,.8),prop(0,'lamp',5.8,-1,-.8),
     prop(0,'notebook',-2.6,-2.4,.4),prop(0,'clock',2.6,-2.4,-.4),
     prop(0,'chalk',-3,-4.15,.4),prop(0,'board',-3.6,-5.6,.4),prop(0,'phone',3.6,-5.6,-.4),
-    prop(1,'phone',0,1.5,Math.PI)
+    prop(1,'phone',0,1.5,Math.PI),
+    prop(2,'cabinet',-1.45,-2.65,2.4),prop(2,'lamp',1.25,-2.8,-2.4),
+    prop(2,'notebook',-1.8,-.85,2.6),prop(2,'spray',1.65,-.6,-2.6),
+    prop(2,'chalk',-1.65,1.25,Math.PI),prop(2,'board',-2.15,2.95,2.65),
+    prop(2,'chair',2,1.45,-2.5),
+    prop(3,'fridge',-1.7,.6,2.25),prop(3,'radio',1.65,.2,-2.6),
+    prop(3,'chair',.65,2.9,-2.95)
   ]
-  return stockDrawers({rooms,origins,links:[[{to:1,past:false}],[{to:0,past:false}]],
-    route:[0,1],effects:new Map(),gates:new Map(),interference:new Set()},'tutorial',true)
+  return stockDrawers({rooms,origins,links,route:[0,1],effects:new Map(),gates,interference:new Set()},seed,true)
 }
 
 export function generate(seed,count) {

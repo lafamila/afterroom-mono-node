@@ -94,8 +94,9 @@ test('every sampled door, required object and goal phone can be approached aroun
     for (const room of rooms) {
       const objects=origins.filter(o=>o.room===room.id)
       const pending=new Set([...room.doors,...objects.filter(o=>o.kind==='chalk')])
-      const key=objects.find(o=>o.id===gates.get(room.id)?.item)
-      if(key) pending.add(key)
+      for(const gate of gates.get(room.id)??[]) {
+        if(gate.item) pending.add(objects.find(o=>o.id===gate.item))
+      }
       if(room.goal) pending.add(objects.find(o=>o.kind==='phone'))
       const queue=[{x:0,z:room.goal ? -room.d/2+.5 : 1.5}], visited=new Set()
       for (const p of queue) {

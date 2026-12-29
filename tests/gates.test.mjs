@@ -24,7 +24,7 @@ function interact(g, p, item, type, time = start) {
 }
 
 function visitGate(g, type) {
-  const [room, gate] = [...g.world.gates].find(([, rule]) => rule.type === type)
+  const [room, [gate]] = [...g.world.gates].find(([, [rule]]) => rule.type === type)
   const door = g.world.rooms[room].doors.find(d => d.id === gate.door)
   const item = g.world.origins.find(o => o.id === gate.item)
   for (const p of g.players) p.room = room
@@ -45,7 +45,9 @@ test('seeded gate conditions stay private and always have a matching door and us
     assert.equal(gates.has(0), false)
     assert.equal(gates.has(count - 1), false)
     const [p] = g.players
-    for (const [room, gate] of gates) {
+    for (const [room, rules] of gates) {
+      assert.equal(rules.length, 1)
+      const [gate] = rules
       p.room = room
       const view = g.view(p.id, start)
       const index = rooms[room].doors.findIndex(d => d.id === gate.door)
@@ -72,7 +74,7 @@ test('seeded gate conditions stay private and always have a matching door and us
         }
       }
     }
-    assert.deepEqual(new Set(Array.from(gates.values(), gate => gate.type)), new Set(['wait', 'carry', 'use']))
+    assert.deepEqual(new Set(Array.from(gates.values(), ([gate]) => gate.type)), new Set(['wait', 'carry', 'use']))
     layouts.add(JSON.stringify([...generate(seed, 8).gates]))
   }
   assert.ok(delays.size > 1 && layouts.size > 1)
@@ -180,7 +182,7 @@ test('a powered clock creates two eras and locks propagate only from the past to
 
 test('waiting before entry does not count, and a present-day reveal does not expose the past door', () => {
   const g = game('lab-32'), [past, future] = g.players
-  const next = g.world.route[1], gate = g.world.gates.get(next)
+  const next = g.world.route[1], [gate] = g.world.gates.get(next)
   const entrance = g.world.rooms[0].doors[g.world.links[0].findIndex(e => e.to === next)]
   const hidden = g.world.rooms[next].doors.find(d => d.id === gate.door)
   const clock = g.objects(past).find(o => o.kind === 'clock')

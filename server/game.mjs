@@ -35,7 +35,7 @@ export class Game {
     this.tutorial=!!settings.tutorial
     this.ops=ops
     this.seed=settings.seed
-    this.world=this.tutorial?tutorialWorld():generate(settings.seed,settings.count)
+    this.world=this.tutorial?tutorialWorld(settings.seed):generate(settings.seed,settings.count)
     this.origins=initialItems(this.world)
     this.coins=0
     this.loot=[]
@@ -70,14 +70,13 @@ export class Game {
       return
     }
     for (const p of this.players) {
-      const gate=this.closedGate(p)
-      if(gate?.type==='wait' && now-p.stillSince>=gate.delay) this.unlock(p,gate,now)
+      const gate=this.closedGate(p,g=>g.type==='wait')
+      if(gate && now-p.stillSince>=gate.delay) this.unlock(p,gate,now)
     }
   }
 
-  closedGate(p) {
-    const gate=this.world.gates.get(p.room)
-    if(gate&&!this.opened[+p.past].has(gate.door)) return gate
+  closedGate(p,match=(_gate)=>true) {
+    return this.world.gates.get(p.room)?.find(g=>!this.opened[+p.past].has(g.door)&&match(g))
   }
 
   sound(listener,event,source,now) {
@@ -136,15 +135,14 @@ export class Game {
   // Door acoustics and traversal must resolve the same directed edge and era.
   destination(p,idx) {
     const room=this.world.rooms[p.room]
-    const gate=this.closedGate(p)
     const edges=this.world.links[p.room]
     const effect=this.effect(p)
     let exit=idx
     if(effect==='redirect') {
-      do { exit=(exit+1)%edges.length } while(room.doors[exit].id===gate?.door)
+      do { exit=(exit+1)%edges.length } while(this.closedGate(p,g=>g.door===room.doors[exit].id))
     }
     const edge=edges[exit]
-    const dest=this.world.rooms[edge.to]
+    const dest=this.world.rooms[p.past ? edge.fromPast??edge.to : edge.to]
     const past=!dest.goal&&!room.goal&&(effect==='shift' ? !edge.past : edge.past)
     return {room:dest.id,past,exit}
   }
@@ -178,10 +176,10 @@ export class Game {
 
   enter(p,id,now) {
     const room=this.world.rooms[p.room]
-    const gate=this.closedGate(p)
-    const idx=room.doors.findIndex(d=>d.id===id&&!(gate?.type==='wait'&&gate.door===d.id))
-    requireRule(idx>=0&&reachable(room,p,room.doors[idx]),'문 앞으로 다가가세요.')
-    requireRule(gate?.door!==id,'문을 열 수 없습니다.')
+    const gate=this.closedGate(p,g=>g.door===id)
+    const idx=room.doors.findIndex(d=>d.id===id)
+    requireRule(idx>=0&&!gate?.hidden&&reachable(room,p,room.doors[idx]),'문 앞으로 다가가세요.')
+    requireRule(!gate,'문을 열 수 없습니다.')
     const {room:roomId,past,exit}=this.destination(p,idx)
     for(const other of this.players) {
       if(other!==p&&other.room===p.room&&other.past===p.past) this.sound(other,'door',room.doors[idx],now)
@@ -347,8 +345,8 @@ export class Game {
       this.change(p,item,{text:clean(a.text,240)},now,'write')
     } else requireRule(a.type==='read'&&kind.writable,'할 수 없는 행동입니다.')
 
-    const gate=this.closedGate(p)
-    if(gate?.item===item.id && (gate.type==='carry'?p.held===item:gate.type==='use')) {
+    const gate=this.closedGate(p,g=>g.item===item.id)
+    if(gate && (gate.type==='carry'?p.held===item:gate.type==='use')) {
       this.unlock(p,gate,now)
     }
   }
@@ -377,10 +375,10 @@ export class Game {
 
   visibleRoom(p) {
     const room=this.world.rooms[p.room]
-    const gate=this.closedGate(p)
     const doors=room.doors.flatMap(d=>{
-      if(d.id!==gate?.door) return [d]
-      return gate.type==='wait'?[]:[{...d,locked:true}]
+      const gate=this.closedGate(p,g=>g.door===d.id)
+      if(!gate) return [d]
+      return gate.hidden?[]:[{...d,locked:true}]
     })
     return {...room,doors}
   }

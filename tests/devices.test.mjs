@@ -100,7 +100,7 @@ test('an alarm is heard in the correct room and faintly only near the directed e
 test('a hidden door is silent; reveals and held-item effects use the actual traversal route', () => {
   const g = session(),
     [a, b] = g.players
-  const [id, rule] = [...g.world.gates].find(([, gate]) => gate.type === 'wait')
+  const [id, [rule]] = [...g.world.gates].find(([, [gate]]) => gate.type === 'wait')
   a.room = id
   const doors = g.world.rooms[id].doors
   const index = doors.findIndex((d) => d.id === rule.door)

@@ -142,7 +142,7 @@ export function gameServer(env = process.env) {
         settings: { seed: code(), count: 8, minutes: 10 },
       }
       if (a.type === 'tutorial') {
-        s.lobby.settings = { seed: 'tutorial', count: 2, minutes: 0, tutorial: true }
+        s.lobby.settings = { seed: s.lobby.settings.seed, count: 4, minutes: 0, tutorial: true }
         s.lobby.game = new Game(s.lobby.settings, [s.me], now)
       }
       lobbies.set(key, s.lobby)

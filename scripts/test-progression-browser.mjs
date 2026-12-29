@@ -84,13 +84,23 @@ async function chalkboard(page) {
   assert.ok((await boardInk(page)) > before + 100, 'writing must be rendered on the 3D board')
   await walkTo(page, 0, -3.65)
 }
+async function startTutorial(page) {
+  await page.click('#tutorial')
+  await page.waitForFunction(() => document.getElementById('view').width !== 300)
+  const { game } = await state(page)
+  assert.deepEqual(
+    game.room.doors.map((d) => [d.id, !!d.locked]),
+    [
+      ['0-0', false],
+      ['0-1', true],
+    ],
+  )
+  assert.deepEqual(new Set(game.objects.map((o) => o.kind)), new Set(Object.keys(kinds)))
+}
+
 async function tutorial(a) {
   const wallet = (await state(a)).wallet
-  await a.click('#tutorial')
-  await a.waitForFunction(() => document.getElementById('view').width !== 300)
-  const { game } = await state(a)
-  assert.equal(game.room.doors.length, 1)
-  assert.deepEqual(new Set(game.objects.map((o) => o.kind)), new Set(Object.keys(kinds)))
+  await startTutorial(a)
   await shot(a, 'tutorial')
   await walkTo(a, -1.45, 4.65)
   await act(a, 'move', { dx: 0, dz: 0, yaw: -0.68 })
@@ -136,6 +146,66 @@ async function tutorial(a) {
     'Tutorial: drawer, take/store, slow push, return through exit, solo phone and no payout passed.',
   )
 }
+
+async function tutorialDoors(page) {
+  await startTutorial(page)
+  const pass = async (id, destination) => {
+    const { game } = await act(page, 'door', { id })
+    assert.equal(game.room.id, destination, id)
+    assert.ok(!('past' in game.room) && !('past' in game.me))
+    assert.ok(game.room.doors.every((d) => !('label' in d) && !('to' in d)))
+    return game
+  }
+
+  // The two switches trade assignments. Each must add exactly one usable door.
+  await walkTo(page, 1, 3.6)
+  const first = await act(page, 'toggle', { id: '0-fridge' })
+  assert.equal(first.game.room.doors.filter((d) => !d.locked).length, 2)
+  await walkTo(page, 1, 0)
+  await walkTo(page, 4.6, 0)
+  const second = await act(page, 'toggle', { id: '0-lamp' })
+  assert.deepEqual(
+    second.game.room.doors
+      .filter((d) => !d.locked)
+      .map((d) => d.id)
+      .sort(),
+    ['0-0', '0-1', '0-2'],
+  )
+
+  // Come through the hidden door first, leaving a mark only in the present.
+  await walkTo(page, -8, 0)
+  await pass('0-2', 3)
+  const lampOn = (game) => game.objects.find((o) => o.id === '2-lamp').on
+  const original = lampOn(await pass('3-0', 2))
+  await act(page, 'toggle', { id: '2-lamp' })
+  await pass('2-0', 0)
+
+  // Returning puts the player beside the other door. Past edits must flow forward.
+  const past = await pass('0-1', 2)
+  assert.equal(lampOn(past), original)
+  async function faceDrawer(game, label) {
+    const drawer = game.objects.find((o) => o.id === '2-cabinet')
+    const yaw = Math.atan2(drawer.x - game.me.x, game.me.z - drawer.z)
+    await act(page, 'move', { dx: 0, dz: 0, yaw })
+    await reloadGame(page)
+    await page.locator('#hint').getByText(label, { exact: false }).waitFor()
+    assert.ok(await page.isHidden('#room'))
+    assert.equal(await page.locator('#era').count(), 0)
+    assert.doesNotMatch(await page.innerText('#play'), /과거|현재|ROOM [0-9]/)
+  }
+  await faceDrawer(past, '열기')
+  await shot(page, 'tutorial-closed-drawer')
+  await use(page, 'e', 'drawer')
+  await pass('2-0', 3)
+  const present = await pass('3-0', 2)
+  assert.equal(lampOn(present), !original)
+  await faceDrawer(present, '닫기')
+  await shot(page, 'tutorial-returned-drawer')
+  await pass('2-0', 0)
+  await page.close()
+  console.log('Tutorial: both side routes and one-way propagation of the open drawer passed.')
+}
+
 async function vote(a, b) {
   const host = await act(a, 'create')
   await act(b, 'join', { code: host.lobby.code })
@@ -202,8 +272,8 @@ async function vote(a, b) {
   )
 }
 try {
-  const a = await open(1100, 720)
-  await tutorial(a)
+  const [a, explorer] = await Promise.all([open(1100, 720), open(1100, 720)])
+  await Promise.all([tutorial(a), tutorialDoors(explorer)])
   const b = await open(390, 844)
   await vote(a, b)
   assert.deepEqual(errors, [])
