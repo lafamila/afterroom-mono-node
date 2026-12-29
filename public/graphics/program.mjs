@@ -23,7 +23,7 @@ uniform vec3 hues[${lightCapacity}];
 uniform float time;
 
 out vec2 uv;
-out vec2 wallUv;
+out vec2 paintUv;
 out vec3 albedo;
 out vec3 light;
 out float depth;
@@ -65,7 +65,7 @@ void main() {
   gl_Position = vec4(p.xy * lens, p.z * 1.0012 - .05003, p.z);
   depth = p.z;
   layer = int(tex.z);
-  wallUv = vec2(world.x + world.z, world.y);
+  paintUv = normal.y > .5 ? world.xz : vec2(world.x + world.z, world.y);
   uv = tex.xy;
   albedo = color;
   light = vec3(.245, .23, .205) + .052 * n.y;
@@ -93,7 +93,7 @@ uniform vec2 resolution;
 uniform float time;
 
 in vec2 uv;
-in vec2 wallUv;
+in vec2 paintUv;
 in vec3 albedo;
 in vec3 light;
 in float depth;
@@ -106,11 +106,11 @@ void main() {
   float opacity = 1.;
   vec2 radial = uv * 2. - 1.;
   if (layer == -8) {
-    // A capsule gives rounded joins. Anchor the overspray to the wall so
+    // A capsule gives rounded joins. Anchor the overspray to the surface so
     // grains do not shimmer when the camera moves.
     vec2 tangent = albedo.xy;
     float distance = length(uv - tangent * clamp(dot(uv,tangent), 0., albedo.z));
-    vec3 cell = fract(floor(wallUv.xyx * 285.) * vec3(.1031,.11369,.13787));
+    vec3 cell = fract(floor(paintUv.xyx * 285.) * vec3(.1031,.11369,.13787));
     cell += dot(cell, cell.yzx + 19.19);
     float grain = fract((cell.x + cell.y) * cell.z);
     float feather = max(.003, fwidth(distance));

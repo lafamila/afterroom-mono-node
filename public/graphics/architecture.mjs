@@ -1,4 +1,4 @@
-import { partition, doorShape, wallHeight, walls } from '../walls.mjs'
+import { FLOOR, partition, doorShape, wallHeight, walls } from '../walls.mjs'
 import { randomFrom, Tiles } from './surfaces.mjs'
 
 export const Material = { plain: -1, lit: -2, shadow: -3, glow: -4, beam: -5, diffuser: -6, spill: -7, paint: -8 }
@@ -220,35 +220,51 @@ export function buildRoom(room) {
   return { mesh, effects, lights }
 }
 
-// Draw a depth-tested decal for each stroke segment. Clip its bounding box to
-// this face so paint never projects past a corner into a neighbouring room.
+// Each non-overlapping floor cell gets a clip rectangle in the same room-wide
+// coordinates. This lets a stroke continue across seams but not an empty corner.
+function floorBounds(room) {
+  return partition(room.rects).cells.map(({ x, z, w, d }) => [
+    (room.w - w) / 2 + x, (room.w + w) / 2 + x,
+    (room.d - d) / 2 - z, (room.d + d) / 2 - z,
+  ])
+}
+
 export function buildPaint(room) {
-  const mesh = new Mesh(), edges = walls(room), height = wallHeight(room)
+  const mesh = new Mesh(), edges = walls(room)
   const radius = .073
+  let floorCells
   for (const { wall, points } of room.paint) {
+    const floor = wall === FLOOR
     const edge = edges[wall]
-    if (!edge || !points.length) continue
-    const { x, z, c, s, length } = edge
-    const normal = [-s, 0, c]
+    if ((!floor && !edge) || !points.length) continue
+    const length = floor ? room.w : edge.length
+    const height = floor ? room.d : wallHeight(room)
+    const normal = floor ? UP : [-edge.s, 0, edge.c]
+    const bounds = floor ? (floorCells ??= floorBounds(room)) : [[0, length, 0, height]]
     let [u, v] = points[0]
     for (let i = points.length === 1 ? 0 : 1; i < points.length; i++) {
       const [nextU, nextV] = points[i]
       const x0 = u * length, x1 = nextU * length, y0 = v * height, y1 = nextV * height
       const dx = x1 - x0, dy = y1 - y0, size = Math.hypot(dx, dy)
-      const left = Math.max(0, Math.min(x0, x1) - radius)
-      const right = Math.min(length, Math.max(x0, x1) + radius)
-      const bottom = Math.max(0, Math.min(y0, y1) - radius)
-      const top = Math.min(height, Math.max(y0, y1) + radius)
-      const across = (left + right - length) / 2
-      const w = right - left, h = top - bottom
-      // The metal wainscot projects 3 mm. Stay in front of it but behind
-      // trim, doors and fixtures. The pigment shader consumes the tangent
-      // and segment length in place of per-vertex colour.
-      mesh.face(
-        [x + across*c - .007*s, (top + bottom)/2, z + across*s + .007*c],
-        [c*w, 0, s*w], [0, h, 0], normal,
-        size ? [dx/size, dy/size, size] : [1, 0, 0],
-        Material.paint, [w, -h], [left - x0, top - y0])
+      const tangent = size ? [dx/size, dy/size, size] : [1, 0, 0]
+      const minX = Math.min(x0, x1) - radius, maxX = Math.max(x0, x1) + radius
+      const minY = Math.min(y0, y1) - radius, maxY = Math.max(y0, y1) + radius
+      for (const [a, b, low, high] of bounds) {
+        if (maxX <= a || minX >= b || maxY <= low || minY >= high) continue
+        const left = Math.max(a, minX), right = Math.min(b, maxX)
+        const bottom = Math.max(low, minY), top = Math.min(high, maxY)
+        const across = (left + right - length) / 2, up = (top + bottom) / 2
+        const w = right - left, h = top - bottom
+        // Sit just above carpet, or in front of the 3 mm metal wainscot
+        // while staying behind trims and any doors revealed later.
+        const center = floor
+          ? [across, .003, height/2 - up]
+          : [edge.x + across*edge.c - .007*edge.s, up, edge.z + across*edge.s + .007*edge.c]
+        mesh.face(center,
+          floor ? [w, 0, 0] : [edge.c*w, 0, edge.s*w],
+          floor ? [0, 0, -h] : [0, h, 0],
+          normal, tangent, Material.paint, [w, -h], [left - x0, top - y0])
+      }
       u = nextU
       v = nextV
     }

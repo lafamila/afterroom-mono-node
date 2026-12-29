@@ -562,7 +562,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (!aiming) setAim(true)
     flush()
     drawing = source
-    if (!sampleCenter()) toast('가까운 벽을 조준하세요.')
+    if (!sampleCenter()) toast('가까운 벽이나 바닥을 조준하세요.')
   }
   const fromTouch = event => event.sourceCapabilities?.firesTouchEvents
   canvas.onmousedown = (e) => {
@@ -611,7 +611,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
           setAim(!aiming)
           toast(aiming ? '그리기' : '둘러보기')
         } else interact('KeyR')
-      } else if (aiming && camera.held?.remaining !== 0) toast('가까운 벽을 터치하세요.')
+      } else if (aiming && camera.held?.remaining !== 0) toast('가까운 벽이나 바닥을 터치하세요.')
     }
     tap = null
   }

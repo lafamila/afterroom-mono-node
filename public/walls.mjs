@@ -86,11 +86,46 @@ export function wallPoint(room, wall, u, v) {
   return covered(room, edge, x, y, z) ? null : { x, y, z }
 }
 
+export const FLOOR = -1
+
+export function paintSize(room, wall) {
+  if (wall === FLOOR) return [room.w, room.d]
+  const edge = Number.isInteger(wall) && walls(room)[wall]
+  return edge ? [edge.length, wallHeight(room)] : null
+}
+
+export function paintPoint(room, wall, u, v) {
+  if (wall !== FLOOR) return wallPoint(room, wall, u, v)
+  if (!Number.isFinite(u) || !Number.isFinite(v) || u < 0 || u > 1 || v < 0 || v > 1) return null
+  const x = (u - 0.5) * room.w,
+    z = (0.5 - v) * room.d
+  if (!room.rects.some((r) => Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2)) return null
+  for (const door of room.doors) {
+    const dx = x - door.x,
+      dz = z - door.z
+    const c = Math.cos(door.yaw),
+      s = Math.sin(door.yaw)
+    const depth = dz * c - dx * s
+    if (depth >= 0 && depth <= 0.16 && Math.abs(dx * c + dz * s) <= doorShape(room, door).w / 2 + 0.095)
+      return null
+  }
+  return { x, y: 0, z }
+}
+
 export function wallHit(room, origin, direction) {
+  return cast(room, origin, direction, false)
+}
+
+export function paintHit(room, origin, direction) {
+  return cast(room, origin, direction, true)
+}
+
+function cast(room, origin, direction, floor) {
   if (![origin.x, origin.y, origin.z, direction.x, direction.y, direction.z].every(Number.isFinite))
     return null
-  let closest = Infinity,
-    wall = -1,
+  // A rejected doorway must still occlude the surface behind it.
+  let closest = floor && direction.y < 0 && origin.y > 0 ? -origin.y / direction.y : Infinity,
+    wall = FLOOR,
     u = 0
   for (const [index, edge] of walls(room).entries()) {
     const facing = direction.x * edge.s - direction.z * edge.c
@@ -104,15 +139,29 @@ export function wallHit(room, origin, direction) {
     wall = index
     u = Math.max(0, Math.min(1, 0.5 + along / edge.length))
   }
-  if (wall < 0) return null
-  const v = (origin.y + direction.y * closest) / wallHeight(room)
-  const point = wallPoint(room, wall, u, v)
+  if (!Number.isFinite(closest)) return null
+  let v
+  if (wall === FLOOR) {
+    u = 0.5 + (origin.x + direction.x * closest) / room.w
+    v = 0.5 - (origin.z + direction.z * closest) / room.d
+  } else {
+    v = (origin.y + direction.y * closest) / wallHeight(room)
+  }
+  const point = paintPoint(room, wall, u, v)
   return point && { wall, u, v, ...point }
 }
 
 export const lensFor = (aspect) => Math.min(1.5, 1.56 * aspect)
 
 export function aimAtWall(room, camera, aspect, ndcX, ndcY) {
+  return aim(room, camera, aspect, ndcX, ndcY, wallHit)
+}
+
+export function aimAtSurface(room, camera, aspect, ndcX, ndcY) {
+  return aim(room, camera, aspect, ndcX, ndcY, paintHit)
+}
+
+function aim(room, camera, aspect, ndcX, ndcY, hit) {
   if (!Number.isFinite(aspect) || aspect <= 0 || Math.abs(ndcX) > 1 || Math.abs(ndcY) > 1) return null
   const lens = lensFor(aspect)
   const right = (ndcX * aspect) / lens,
@@ -123,7 +172,7 @@ export function aimAtWall(room, camera, aspect, ndcX, ndcY) {
     sp = Math.sin(camera.pitch ?? 0)
   const forward = cp - sp * up
   const origin = { x: camera.x, y: camera.y ?? 1.62, z: camera.z }
-  return wallHit(room, origin, {
+  return hit(room, origin, {
     x: c * right + s * forward,
     y: sp + cp * up,
     z: s * right - c * forward,

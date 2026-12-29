@@ -110,20 +110,20 @@ test('oldest batches expire when a wall gets full without mixing the two timelin
 test('a fixed supply clips the last stroke and emits one empty click, without accepting extra paint', () => {
   const { game: g, a, b, mark } = session()
   g.act(a.id, { type: 'pickup', id: '0-spray' }, 1000)
-  assert.equal(a.held.remaining, 24)
+  assert.equal(a.held.remaining, 12)
   assert.throws(() => g.act(a.id, { ...mark, id: 'different-can' }, 1100))
   assert.throws(() => g.act(a.id, { ...mark, points: [...mark.points, [1, 1]] }, 1100))
-  assert.equal(a.held.remaining, 24)
-  // This room is 14 metres wide. Draw 23.94 m with 171 segments of 14 cm.
+  assert.equal(a.held.remaining, 12)
+  // This room is 14 metres wide. Draw 11.90 m with 85 segments of 14 cm.
   const line = (n) => Array.from({ length: n + 1 }, (_, i) => [0.5 + (i % 2) * 0.01, 0.5])
-  for (let i = 0; i < 9; i++) g.act(a.id, { ...mark, points: line(19) }, 1200 + i * 150)
-  assert.ok(Math.abs(a.held.remaining - 0.06) < 1e-7)
+  for (let i = 0; i < 5; i++) g.act(a.id, { ...mark, points: line(17) }, 1200 + i * 150)
+  assert.ok(Math.abs(a.held.remaining - 0.1) < 1e-7)
   g.act(a.id, { ...mark, points: line(4) }, 2700)
   assert.equal(a.held.remaining, 0)
   const { paint, paintVersion } = g.view(a.id, 2700).room
   const final = paint.at(-1).points
   assert.equal(final.length, 2)
-  assert.ok(Math.abs((final[1][0] - 0.5) * 14 - 0.06) < 1e-7)
+  assert.ok(Math.abs((final[1][0] - 0.5) * 14 - 0.1) < 1e-7)
   g.act(a.id, mark, 2750)
   assert.equal(g.view(a.id, 2800).room.paintVersion, paintVersion)
   for (const p of [a, b]) {
@@ -145,9 +145,9 @@ test('each packed can has its own budget and an empty field can is ineligible fo
   a.bag = ['spray']
   g.act(a.id, { type: 'deploy', slot: 0 }, 1000)
   g.act(a.id, { ...mark, points: [[0.5, 0.5]] }, 1010)
-  assert.equal(a.held.remaining, 23.96)
+  assert.equal(a.held.remaining, 11.96)
   g.act(b.id, { type: 'pickup', id: '0-spray' }, 1020)
-  assert.equal(b.held.remaining, 24)
+  assert.equal(b.held.remaining, 12)
   b.held.remaining = 0
   for (const p of [a, b]) Object.assign(p, { room: 4, x: 0, z: 0 })
   g.act(a.id, { type: 'answer', id: '4-phone' }, 1200)
@@ -195,9 +195,59 @@ test('the tutorial client can paint with a pre-meter server snapshot but never w
   assert.equal(packets.length, 1)
   g.act('a', packets[0], 1300)
   assert.equal(g.view('a', 1300).room.paint.length, 1)
-  assert.equal(p.held.remaining, 23.96)
+  assert.equal(p.held.remaining, 11.96)
   camera.held.remaining = 0
   assert.equal(spray.sample(game, 550, 360), false)
   spray.lift()
   assert.equal(packets.length, 1)
+})
+
+test('one 12m supply is shared between wall and floor, including mirrored historical paint', () => {
+  const { game: g, a, b, mark } = session()
+  a.past = true
+  g.act(a.id, { type: 'pickup', id: '0-spray' }, 1000)
+  assert.equal(a.held.remaining, 12)
+  g.act(a.id, mark, 1100)
+  const before = a.held.remaining
+  const { w, d } = g.world.rooms[0]
+  const points = [
+    [0.5, 0.5],
+    [0.5 + 0.12 / w, 0.5 + 0.16 / d],
+  ]
+  g.act(a.id, { type: 'spray', wall: -1, room: 0, points }, 1250)
+  assert.ok(Math.abs(before - a.held.remaining - 0.2) < 1e-8)
+  const visible = g.view(b.id, 1300).room.paint
+  assert.deepEqual(visible, g.view(a.id, 1300).room.paint)
+  assert.equal(visible.length, 2)
+  assert.deepEqual(visible[1], { wall: -1, points })
+  assert.equal(g.view(b.id, 1300).players.length, 0)
+  const left = a.held.remaining
+  for (const [wall, points] of [
+    [-2, [[0.5, 0.5]]],
+    [-1, [[0.5, 1]]],
+    [
+      -1,
+      [
+        [0.5, 0.5],
+        [0.65, 0.5],
+      ],
+    ],
+  ]) {
+    assert.throws(() => g.act(a.id, { type: 'spray', room: 0, wall, points }, 1400))
+    assert.equal(a.held.remaining, left)
+  }
+})
+
+test('floor spray works at the feet but cannot go underneath a solid piece of furniture', () => {
+  const { game: g, a } = session()
+  g.act(a.id, { type: 'pickup', id: '0-spray' }, 1000)
+  Object.assign(a, { x: 0, z: 0 })
+  const dot = { type: 'spray', room: 0, wall: -1, points: [[0.5, 0.5]] }
+  g.act(a.id, dot, 1200)
+  assert.equal(a.held.remaining, 11.96)
+  const cabinet = g.objects(a).find((o) => o.kind === 'cabinet')
+  Object.assign(cabinet, { x: 1.5, z: 0 })
+  const room = g.world.rooms[0]
+  assert.throws(() => g.act(a.id, { ...dot, points: [[0.5 + 1.5 / room.w, 0.5]] }, 1300))
+  assert.equal(a.held.remaining, 11.96)
 })

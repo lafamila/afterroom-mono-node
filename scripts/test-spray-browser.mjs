@@ -59,7 +59,7 @@ async function firstStroke(p, observer, mobile, prefix) {
     await p.mouse.up()
   }
   const first = await press(mobile ? () => p.touchscreen.tap(195, 422) : click)
-  assert.ok(first.me.held.remaining < 24)
+  assert.ok(first.me.held.remaining < 12)
   assert.equal(first.room.paint.length, 1)
   assert.deepEqual((await state(observer)).game.room.paint, first.room.paint)
   if (!mobile) {

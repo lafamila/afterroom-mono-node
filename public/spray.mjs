@@ -1,4 +1,4 @@
-import { aimAtWall, wallPoint } from './walls.mjs'
+import { aimAtSurface, paintPoint } from './walls.mjs'
 import { meterPaint } from './paint-budget.mjs'
 import { sprayCapacity, sprayReach } from './rules.mjs'
 
@@ -52,7 +52,7 @@ export function createSprayer(canvas, camera, audio, send) {
     const { room, objects } = game
     const width = canvas.clientWidth,
       height = canvas.clientHeight
-    const hit = aimAtWall(room, camera, width / height, (x * 2) / width - 1, 1 - (y * 2) / height)
+    const hit = aimAtSurface(room, camera, width / height, (x * 2) / width - 1, 1 - (y * 2) / height)
     return hit && sprayReach(camera, hit, objects) ? hit : null
   }
 
@@ -68,13 +68,13 @@ export function createSprayer(canvas, camera, audio, send) {
       const distance = Math.hypot(hit.x - previous.x, hit.y - previous.y, hit.z - previous.z)
       if (distance < 0.018) return true
       if (distance > 0.22) {
-        // Sample the wall so even a fast drag cannot cut across a door.
+        // Sample the surface so even a fast drag cannot cut across a door.
         const start = previous
         const steps = Math.ceil(distance / 0.12)
         for (let i = 1; i < steps; i++) {
           const u = start.u + ((hit.u - start.u) * i) / steps
           const v = start.v + ((hit.v - start.v) * i) / steps
-          const p = wallPoint(room, hit.wall, u, v)
+          const p = paintPoint(room, hit.wall, u, v)
           if (!p || !sprayReach(camera, p, objects)) {
             lift()
             continue

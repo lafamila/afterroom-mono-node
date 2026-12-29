@@ -1,11 +1,10 @@
-import { walls, wallHeight } from './walls.mjs'
+import { paintSize } from './walls.mjs'
 
-// Convert normalized wall coordinates to metres. A dot needs paint too.
+// Convert normalized surface coordinates to metres. A dot needs paint too.
 // Clip the final segment so neither input frequency nor screen size changes its reach.
 export function meterPaint(room, wall, points, remaining) {
   if (remaining <= 0) return { points: [], remaining: 0 }
-  const width = walls(room)[wall].length
-  const height = wallHeight(room)
+  const [width, height] = paintSize(room, wall)
   let used = 0
   for (let i = 1; i < points.length; i++) {
     const [u, v] = points[i - 1]

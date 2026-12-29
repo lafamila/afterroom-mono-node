@@ -12,7 +12,7 @@ export const kinds = {
   phone: {name:'전화기', radius:.5, height:1.23}
 }
 export const smallItems = ['spray','notebook','clock','radio','chalk']
-export const sprayCapacity = 24
+export const sprayCapacity = 12
 export const canWrite = (item, held) => kinds[item.kind].writable && (item.kind!=='board'||held?.kind==='chalk')
 export const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)
 export const clamp = (x,min,max) => Math.max(min,Math.min(max,x))
@@ -53,8 +53,8 @@ export function sprayReach(origin,point,objects) {
   // A nearby wall stays drawable across the field of view, including oblique strokes.
   if(Math.hypot(dx,dy,dz)>5.25) return false
   const length2=dx*dx+dz*dz
-  return length2>0 && !objects.some(o=>{
-    const t=clamp(((o.x-origin.x)*dx+(o.z-origin.z)*dz)/length2,0,1)
+  return !objects.some(o=>{
+    const t=length2>0?clamp(((o.x-origin.x)*dx+(o.z-origin.z)*dz)/length2,0,1):1
     const kind=kinds[o.kind]
     return origin.y+dy*t<kind.height && Math.hypot(o.x-origin.x-t*dx,o.z-origin.z-t*dz)<kind.radius
   })

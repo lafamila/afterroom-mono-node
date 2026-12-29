@@ -1,7 +1,7 @@
 import { generate, packedEffect, tutorialWorld } from './world.mjs'
 import { canWrite, distance, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
 import { meterPaint } from '../public/paint-budget.mjs'
-import { wallHit, wallPoint } from '../public/walls.mjs'
+import { paintHit, paintPoint } from '../public/walls.mjs'
 
 import { arrivalPose, canPlace, displayObject, drawerContent, initialItems, recoveredItems } from './interactions.mjs'
 
@@ -377,10 +377,10 @@ export class Game {
     let previous
     for(const pair of points) {
       requireRule(Array.isArray(pair)&&pair.length===2,'잘못된 좌표입니다.')
-      const point=wallPoint(visible,wall,pair[0],pair[1])
-      requireRule(point&&sprayReach(origin,point,objects),'벽에 가까이 다가가세요.')
+      const point=paintPoint(visible,wall,pair[0],pair[1])
+      requireRule(point&&sprayReach(origin,point,objects),'칠할 곳에 가까이 다가가세요.')
       const direction={x:point.x-origin.x,y:point.y-origin.y,z:point.z-origin.z}
-      requireRule(wallHit(visible,origin,direction)?.wall===wall,'가려진 벽입니다.')
+      requireRule(paintHit(visible,origin,direction)?.wall===wall,'가려진 곳입니다.')
       if(previous) requireRule(Math.hypot(point.x-previous.x,point.y-previous.y,point.z-previous.z)<=.25,'선이 끊겼습니다.')
       previous=point
     }
