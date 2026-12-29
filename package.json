@@ -18,6 +18,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test:spray": "node scripts/test-spray-browser.mjs",
     "test:progression": "node scripts/test-progression-browser.mjs",
-    "test:tutorial-spray": "node scripts/test-tutorial-spray.mjs"
+    "test:tutorial-spray": "node scripts/test-tutorial-spray.mjs",
+    "test:kit": "node scripts/test-field-kit-browser.mjs"
   }
 }
