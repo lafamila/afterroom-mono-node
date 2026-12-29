@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 501 100">
+<defs>
+<path id="r" fill-rule="evenodd" d="M0 99V1H32Q47 1 47 17V40Q47 51 39 54L49 99H29L21 59H19V99ZM19 17V43H24Q28 43 28 38V22Q28 17 24 17Z"/>
+<path id="o" fill-rule="evenodd" d="M0 20Q0 0 20 0H29Q49 0 49 20V80Q49 100 29 100H20Q0 100 0 80ZM19 21V79Q19 84 24.5 84T30 79V21Q30 16 24.5 16T19 21Z"/>
+<filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".66 .38" numOctaves="3" stitchTiles="stitch"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncR type="linear" slope="5" intercept="-1.18"/><feFuncG type="linear" slope="5" intercept="-1.18"/><feFuncB type="linear" slope="5" intercept="-1.18"/><feFuncA type="linear" slope="0" intercept="1"/></feComponentTransfer></filter>
+<mask id="weather"><rect width="501" height="100" fill="white" filter="url(#grain)"/></mask>
+</defs>
+<g fill="#fff7e5" mask="url(#weather)">
+<path fill-rule="evenodd" d="M0 99L13 1H40L54 99H34L32 81H21L19 99ZM22 65H31L26 22Z"/>
+<path d="M59 99V1H100V18H78V42H97V59H78V99ZM104 1H152V18H138V99H118V18H104ZM157 1H198V18H176V41H196V57H176V82H198V99H157Z"/>
+<use xlink:href="#r" x="205"/><use xlink:href="#r" x="260"/><use xlink:href="#o" x="315"/><use xlink:href="#o" x="370"/>
+<path d="M426 99V1H453L463 59L473 1H500V99H482V40L472 99H454L444 40V99Z"/>
+</g></svg>
