@@ -1,4 +1,4 @@
-import {distance, fits, kinds} from '../public/rules.mjs'
+import {distance, fits, kinds, smallItems} from '../public/rules.mjs'
 
 function randomSource(seed) {
   let state = 2166136261
@@ -9,6 +9,11 @@ function randomSource(seed) {
     t ^= t + Math.imul(t ^ t>>>7,61|t)
     return Math.floor(((t ^ t>>>14)>>>0)/4294967296*n)
   }
+}
+
+export function packedEffect(seed,kind,slot) {
+  const draw=randomSource('pack/'+seed+'/'+kind+'/'+slot)
+  return ['shift','redirect','relay',null][draw(kinds[kind].switchable?3:4)]
 }
 
 function shuffle(values, random) {
@@ -69,13 +74,47 @@ function doorRules(seed,route,rooms,links,origins) {
       const items=origins.filter(o=>o.room===id)
       const carry=type==='carry'
       const choices=items.filter(o=>carry?kinds[o.kind].portable:kinds[o.kind].switchable&&!kinds[o.kind].portable)
-      const key=pick(carry||choices.length?choices:items.filter(o=>!kinds[o.kind].portable&&kinds[o.kind].writable))
+      const key=pick(carry||choices.length?choices:items.filter(o=>o.kind==='cabinet'||o.kind==='board'))
       if(!key) continue
       const door=pick(carry?doors.filter(d=>d!==forward):doors)
       rules.set(id,{type,door:door.id,item:key.id})
     }
   }
   return rules
+}
+
+function prop(room, kind, x, z, yaw=0) {
+  return {id:room+'-'+kind,kind,room,x,z,yaw,on:false,text:'',owner:null}
+}
+
+function stockDrawers(world,seed,practice=false) {
+  const draw=randomSource('drawers/'+seed)
+  const stock=new Map()
+  for(const item of world.origins) {
+    if(item.kind!=='cabinet') continue
+    const kind=practice?'clock':draw(100)<42?smallItems[draw(smallItems.length)]:null
+    stock.set(item.id,{coins:practice?0:3+draw(10),kind})
+    item.open=false
+    if(kind) world.effects.set(item.id+'-inside',['shift','redirect','relay',null][draw(4)])
+  }
+  return {...world,stock}
+}
+
+export function tutorialWorld() {
+  const rooms=[18,10].map((w,id)=>({
+    id,w,d:w,doors:[{id:id+'-0',x:0,z:-w/2,yaw:0}],goal:id===1,
+    rects:floor(w,w,0),theme:0,seed:417+id
+  }))
+  const origins=[
+    prop(0,'cabinet',-2.3,3.6,.5),prop(0,'fridge',2.3,3.6,-.5),
+    prop(0,'radio',-2.6,.6,.45),prop(0,'spray',2.6,.6,-.45),
+    prop(0,'chair',-5.8,-1,.8),prop(0,'lamp',5.8,-1,-.8),
+    prop(0,'notebook',-2.6,-2.4,.4),prop(0,'clock',2.6,-2.4,-.4),
+    prop(0,'board',-3.6,-5.6,.4),prop(0,'phone',3.6,-5.6,-.4),
+    prop(1,'phone',0,1.5,Math.PI)
+  ]
+  return stockDrawers({rooms,origins,links:[[{to:1,past:false}],[{to:0,past:false}]],
+    route:[0,1],effects:new Map(),gates:new Map(),interference:new Set()},'tutorial',true)
 }
 
 export function generate(seed,count) {
@@ -92,6 +131,7 @@ export function generate(seed,count) {
     const room={id,w,d,doors,goal,rects:floor(w,d,id===0?0:random(4)),theme:random(5),seed:random(1e8)}
     rooms[id]=room
     if (goal) {
+      origins.push(prop(id,'phone',0,1.5,Math.PI))
       links[id]=[{to:0,past:false}]
       continue
     }
@@ -125,5 +165,8 @@ export function generate(seed,count) {
     origins.push(item)
     effects.set(item.id,['shift','redirect','relay',null][paint(4)])
   }
-  return {rooms,links,origins,route,effects,interference,gates}
+  if(!origins.some(o=>o.room===0&&o.kind==='cabinet')) {
+    origins.push(prop(0,'cabinet',0,rooms[0].d/2-.95,Math.PI))
+  }
+  return stockDrawers({rooms,links,origins,route,effects,interference,gates},seed)
 }

@@ -1,6 +1,8 @@
-import { generate } from './world.mjs'
-import { distance, fits, kinds, reachable, speed, sprayReach, walk } from '../public/rules.mjs'
+import { generate, packedEffect, tutorialWorld } from './world.mjs'
+import { distance, kinds, reachable, smallItems, speed, sprayReach, walk } from '../public/rules.mjs'
 import { wallHit, wallPoint } from '../public/walls.mjs'
+
+import { arrivalPose, canPlace, displayObject, drawerContent, initialItems, recoveredItems } from './interactions.mjs'
 
 export function requireRule(ok,message,status=400) {
   if (!ok) throw Object.assign(new Error(message),{status})
@@ -28,15 +30,23 @@ function distort(text) {
 }
 
 export class Game {
-  constructor(settings,members,now) {
-    this.world=generate(settings.seed,settings.count)
+  constructor(settings,members,now,ops={}) {
+    this.tutorial=!!settings.tutorial
+    this.ops=ops
+    this.seed=settings.seed
+    this.world=this.tutorial?tutorialWorld():generate(settings.seed,settings.count)
+    this.origins=initialItems(this.world)
+    this.coins=0
+    this.loot=[]
+    this.searched=new Set()
     this.started=now
     this.deadline=settings.minutes ? now+settings.minutes*60000 : null
-    this.players=members.map(({id,name},i)=>({
-      id,name,...spawn(i),
+    this.players=members.map(({id,name,loadout},i)=>({
+      id,name,...(this.tutorial?{x:0,z:6,yaw:0}:spawn(i)),
+      bag:this.tutorial?[]:[...(loadout??[])],
       room:0,past:false,held:null,stillSince:now,lastMove:now,budget:.2,chat:[],events:[]
     }))
-    this.layers=[structuredClone(this.world.origins),structuredClone(this.world.origins)]
+    this.layers=[structuredClone(this.origins),structuredClone(this.origins)]
     this.opened=[new Set(),new Set()]
     this.paint=[new Map(),new Map()]
     this.serial=0
@@ -44,15 +54,18 @@ export class Game {
   }
 
   objects(p) {
-    return this.layers[+p.past].filter(o=>o.room===p.room&&!o.owner)
+    return this.layers[+p.past].filter(o=>o.room===p.room&&!o.owner&&!o.container)
+  }
+
+  ringing() {
+    return !this.result && this.players.length>0 && this.players.every(p=>this.world.rooms[p.room].goal)
   }
 
   check(now) {
     if (this.result) return
-    if(this.deadline && now>=this.deadline) this.result='timeout'
-    else if(this.players.length && this.players.every(p=>this.world.rooms[p.room].goal)) this.result='win'
-    if (this.result) {
-      this.ended=this.result==='timeout'?this.deadline:now
+    if(this.deadline && now>=this.deadline) {
+      this.result='timeout'
+      this.ended=this.deadline
       return
     }
     for (const p of this.players) {
@@ -90,15 +103,23 @@ export class Game {
   }
 
   restore(id) {
-    const origin=this.world.origins.find(o=>o.id===id)
-    for(const layer of this.layers) layer[layer.findIndex(o=>o.id===id)]={...origin}
+    const origin=this.origins.find(o=>o.id===id)
+    for(const layer of this.layers) {
+      const index=layer.findIndex(o=>o.id===id)
+      if(index<0) continue
+      if(!origin || (origin.container && layer.some(o=>o.id!==id&&o.container===origin.container))) layer.splice(index,1)
+      else layer[index]={...origin}
+    }
     for(const player of this.players) if(player.held?.id===id) player.held=null
   }
 
   change(p,item,patch,now,event) {
     Object.assign(item,patch)
-    const future=this.layers[0].find(o=>o.id===item.id)
-    if (p.past) Object.assign(future,patch)
+    if(p.past) {
+      const future=this.layers[0].find(o=>o.id===item.id)
+      if(future) Object.assign(future,patch)
+      else if(!item.container) this.layers[0].push({...item})
+    }
     for (const other of this.players) {
       if(other===p || other.room!==p.room || (!p.past && other.past)) continue
       this.sound(other,event,{x:p.x,z:p.z,kind:item.kind},now)
@@ -129,18 +150,23 @@ export class Game {
     }
     const dest=this.world.rooms[edge.to]
     const past=!dest.goal&&!room.goal&&(effect==='shift' ? !edge.past : edge.past)
-    if (p.held && dest.goal) this.restore(p.held.id)
+    if(dest.goal&&p.held&&!smallItems.includes(p.held.kind)) this.restore(p.held.id)
     const arrival={room:dest.id,past}
     const nearby=this.players.filter(v=>v!==p&&v.room===dest.id&&v.past===past)
     const objects=this.objects(arrival)
-    const slot=[1,0,2,4,3,5].map(spawn).find(pos=>
-      fits(dest,objects,pos)&&nearby.every(v=>distance(v,pos)>.55))
-    Object.assign(p,slot??spawn(),arrival,{stillSince:now,events:[]})
+    const position=arrivalPose(this.world,p.room,exit,this.visibleRoom(arrival),objects,nearby)
+    Object.assign(p,position,arrival,{stillSince:now,events:[]})
     if (p.held) {
-      const carried=this.layers[+past].find(o=>o.id===p.held.id)
-      Object.assign(carried,p.held)
+      const layer=this.layers[+past]
+      let carried=layer.find(o=>o.id===p.held.id)
+      if(!carried) {carried={...p.held};layer.push(carried)}
+      Object.assign(carried,p.held,{room:dest.id})
       p.held=carried
-      if(past) Object.assign(this.layers[0].find(o=>o.id===carried.id),carried)
+      if(past) {
+        const current=this.layers[0].find(o=>o.id===carried.id)
+        if(current) Object.assign(current,carried)
+        else this.layers[0].push({...carried})
+      }
     }
     this.check(now)
   }
@@ -191,17 +217,23 @@ export class Game {
     }
     if(a.type==='door') return this.enter(p,a.id,now)
     if(a.type==='spray') return this.spray(p,a,now)
+    if(a.type==='deploy') {
+      const kind=Number.isInteger(a.slot)?p.bag[a.slot]:null
+      requireRule(!this.tutorial&&!p.held&&smallItems.includes(kind),'사용할 수 없는 물건입니다.')
+      this.ops.consume?.(id,kind)
+      p.bag[a.slot]=null
+      p.held={id:'pack-'+(++this.serial),kind,room:p.room,x:p.x,z:p.z,yaw:0,owner:id,on:false,text:'',deployed:true}
+      this.world.effects.set(p.held.id,packedEffect(this.seed,kind,a.slot))
+      this.layers[+p.past].push(p.held)
+      if(p.past) this.layers[0].push({...p.held})
+      return
+    }
     if(a.type==='drop') {
       const item=p.held
       requireRule(item,'든 물건이 없습니다.')
-      const radius=kinds[item.kind].radius
       const pos={x:p.x+Math.sin(p.yaw)*1.22,z:p.z-Math.cos(p.yaw)*1.22}
-      const freeInFuture=!p.past||fits(room,this.objects({...p,past:false}).filter(o=>o.id!==item.id),pos,radius+.1)
-      const reserved=this.world.origins.some(o=>o.room===p.room&&o.id!==item.id&&
-        kinds[o.kind].portable&&distance(o,pos)<radius+kinds[o.kind].radius+.1)
-      requireRule(!reserved&&freeInFuture&&fits(room,objects,pos,radius+.1)&&room.doors.every(d=>distance(d,pos)>1.2)
-        &&distance(pos,spawn())>radius+.45,'조금 더 넓은 곳을 바라보세요.')
-      this.change(p,item,{...pos,room:p.room,yaw:-p.yaw,owner:null},now,'drop')
+      requireRule(this.placeable(p,item,pos),'조금 더 넓은 곳을 바라보세요.')
+      this.change(p,item,{...pos,room:p.room,yaw:-p.yaw,owner:null,container:null},now,'drop')
       p.held=null
       return
     }
@@ -209,10 +241,42 @@ export class Game {
     const item=held||objects.find(v=>v.id===a.id)
     requireRule(item&&(held||reachable(room,p,item)),'물건에 가까이 다가가세요.')
     const kind=kinds[item.kind]
-    if(a.type==='pickup'&&kind.portable) {
+    if(a.type==='answer'&&item.kind==='phone') {
+      if(this.tutorial&&!room.goal) {
+        this.change(p,item,{answered:true},now,'answer')
+        return
+      }
+      requireRule(room.goal&&this.ringing(),'지금은 신호가 없습니다.')
+      const loot=this.tutorial?[]:recoveredItems(this.players)
+      if(!this.tutorial) this.ops.finish?.(this.players.map(({id,name})=>({id,name})),this.coins,loot,now)
+      this.loot=loot
+      this.result='win'
+      this.ended=now
+      return
+    }
+    if(a.type==='push'&&kind.pushable) return this.push(p,item,now)
+    if(a.type==='drawer'&&item.kind==='cabinet') {
+      this.change(p,item,{open:!item.open},now,item.open?'drawerClose':'drawerOpen')
+      if(item.open&&!this.searched.has(item.id)) {
+        this.searched.add(item.id)
+        this.coins+=this.world.stock.get(item.id).coins
+      }
+    } else if(a.type==='store'&&item.kind==='cabinet'&&item.open) {
+      requireRule(p.held&&smallItems.includes(p.held.kind),'작은 물건만 넣을 수 있습니다.')
+      requireRule(!drawerContent(this.layers[+p.past],item)&&(!p.past||!drawerContent(this.layers[0],item)),'서랍에 자리가 없습니다.')
+      this.change(p,p.held,{container:item.id,owner:null,room:p.room},now,'drop')
+      p.held=null
+      return
+    } else if(a.type==='take'&&item.kind==='cabinet'&&item.open) {
+      const inside=drawerContent(this.layers[+p.past],item)
+      requireRule(!p.held&&inside&&!this.players.some(v=>v.held?.id===inside.id),'꺼낼 수 없습니다.')
+      this.change(p,inside,{container:null,owner:p.id},now,'pickup')
+      p.held=inside
+      return
+    } else if(a.type==='pickup'&&kind.portable) {
       requireRule(!p.held,'먼저 든 물건을 내려놓으세요.')
       requireRule(!this.players.some(v=>v.held?.id===item.id),'지금은 들 수 없습니다.')
-      this.change(p,item,{owner:p.id},now,'pickup')
+      this.change(p,item,{owner:p.id,container:null},now,'pickup')
       p.held=item
     } else if(a.type==='toggle'&&kind.switchable) {
       this.change(p,item,{on:!item.on},now,item.on?'toggleOff':'toggleOn')
@@ -224,6 +288,28 @@ export class Game {
     if(gate?.item===item.id && (gate.type==='carry'?p.held===item:gate.type==='use')) {
       this.unlock(p,gate,now)
     }
+  }
+
+  placeable(p,item,point) {
+    const room=this.world.rooms[p.room]
+    return (p.past?[true,false]:[false]).every(past=>{
+      const occupants=kinds[item.kind].pushable?this.players.filter(v=>v.room===p.room&&v.past===past):[]
+      return canPlace(this.world,room,this.objects({room:p.room,past}),item,point,occupants)
+    })
+  }
+
+  push(p,item,now) {
+    const dx=Math.sin(p.yaw),dz=-Math.cos(p.yaw)
+    const range=distance(item,p)
+    requireRule(range<=kinds[item.kind].radius+1.1&&
+      ((item.x-p.x)*dx+(item.z-p.z)*dz)>.65*range,'가구 앞에 서세요.')
+    const elapsed=Math.max(0,Math.min(250,now-(p.lastPush??now-150)))
+    const step=.00042*elapsed
+    const next={x:item.x+dx*step,z:item.z+dz*step}
+    if(!step||!this.placeable(p,item,next)) return
+    p.lastPush=now
+    this.change(p,item,next,now,'push')
+    this.sound(p,'push',item,now)
   }
 
   visibleRoom(p) {
@@ -277,12 +363,13 @@ export class Game {
     me.chat=me.chat.filter(m=>m.until>now)
     me.events=me.events.filter(m=>m.until>now)
     return {
-      started:this.started,deadline:this.deadline,result:this.result,ended:this.ended,
+      tutorial:this.tutorial,coins:this.coins,started:this.started,deadline:this.deadline,result:this.result,ended:this.ended,
       reached:this.players.filter(p=>rooms[p.room].goal).length,
-      room:{...this.visibleRoom(me),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{x:me.x,z:me.z,yaw:me.yaw,held:me.held},
+      room:{...this.visibleRoom(me),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{x:me.x,z:me.z,yaw:me.yaw,held:me.held,bag:me.bag},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
         .map(p=>({id:p.id,name:p.name,x:p.x,z:p.z,yaw:p.yaw,held:p.held})),
-      objects:this.objects(me),chat:me.chat,events:me.events
+      objects:this.objects(me).map(o=>displayObject(o,this.layers[+me.past],rooms[me.room].goal?
+        this.ringing():this.tutorial&&!o.answered&&distance(o,me)<3)),chat:me.chat,events:me.events
     }
   }
 }

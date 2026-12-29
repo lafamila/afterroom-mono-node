@@ -30,8 +30,10 @@ function follow(g,p,time=now) {
 function approach(g,p,kind) {
   const item=g.objects(p).find(o=>o.kind===kind)
   assert.ok(item,'missing '+kind+' in room '+p.room)
-  const scale=1-(kinds[kind].radius+.4)/Math.hypot(item.x,item.z)
-  Object.assign(p,{x:item.x*scale,z:item.z*scale})
+  const length=Math.hypot(item.x,item.z)
+  const clearance=kinds[kind].radius+.4
+  if (length<clearance) Object.assign(p,{x:item.x,z:item.z+clearance})
+  else Object.assign(p,{x:item.x*(1-clearance/length),z:item.z*(1-clearance/length)})
   return item.id
 }
 
@@ -62,12 +64,13 @@ test('room counts 5–30 have deterministic geometry, furniture, directed connec
       assert.equal(r.doors.length,links[id].length)
       assert.equal(new Set(links[id].map(e=>e.to)).size,r.doors.length)
       for (const e of links[id]) assert.ok(rooms[e.to] && e.to!==id)
-      assert.ok(fits(r,items,{x:0,z:1.6}))
       if(i===count-1) {
         assert.ok(r.goal)
         assert.deepEqual(links[id],[{to:0,past:false}])
+        assert.equal(items.filter(o=>o.kind==='phone').length,1)
         continue
       }
+      assert.ok(fits(r,items,{x:0,z:1.6}))
       assert.equal(r.goal,false)
       assert.ok(items.length>0)
       for (const item of items) {
@@ -84,7 +87,7 @@ test('room counts 5–30 have deterministic geometry, furniture, directed connec
   assert.ok(a.links.some((edges,id)=>edges.some(e=>!a.links[e.to].some(back=>back.to===id))))
 })
 
-test('every sampled door and its required object can be approached around the seeded furniture',()=>{
+test('every sampled door, required object and goal phone can be approached around the seeded furniture',()=>{
   for (const count of [5,8,12,20,30]) {
     const {rooms,origins,gates}=generate('시드-'+count,count)
     for (const room of rooms) {
@@ -92,7 +95,8 @@ test('every sampled door and its required object can be approached around the se
       const pending=new Set(room.doors)
       const key=objects.find(o=>o.id===gates.get(room.id)?.item)
       if(key) pending.add(key)
-      const queue=[{x:0,z:1.5}], visited=new Set()
+      if(room.goal) pending.add(objects.find(o=>o.kind==='phone'))
+      const queue=[{x:0,z:room.goal ? -room.d/2+.5 : 1.5}], visited=new Set()
       for (const p of queue) {
         for (const target of pending) if (reachable(room,p,target)) pending.delete(target)
         if (!pending.size) break
@@ -210,6 +214,7 @@ test('overwriting a board replaces its contents and carrying a note keeps its te
   const id=pickup(g,a,'notebook')
   g.act(a.id,{type:'write',id,text:'다음 방'},now)
   follow(g,a)
+  Object.assign(a,{x:0,z:1.6,yaw:0})
   g.act(a.id,{type:'drop'},now)
   assert.equal(a.held,null)
   assert.ok(!g.objects(b).some(o=>o.id===id))
@@ -334,7 +339,7 @@ test('chat lasts exactly ten seconds and silently observes noise, distance, eras
   }
 })
 
-test('goal restores the held item, has only a return door, and requires everyone to be there together',()=>{
+test('goal keeps salvaged items, offers a single return door and requires an answered call',()=>{
   const g=game(), [a,b]=g.players
   const id=pickup(g,a,'notebook')
   g.act(a.id,{type:'write',id,text:'원위치'},now)
@@ -350,9 +355,9 @@ test('goal restores the held item, has only a return door, and requires everyone
   reachGoal(a)
   assert.equal(g.result,null)
   assert.equal(g.view(b.id,time).reached,1)
-  assert.equal(a.held,null)
-  const origin=g.world.origins.find(o=>o.id===id)
-  assert.deepEqual(g.objects(b).find(o=>o.id===id),origin)
+  assert.equal(a.held.id,id)
+  assert.equal(a.held.text,'원위치')
+  assert.ok(!g.objects(b).some(o=>o.id===id))
   assert.equal(g.view(a.id,time).room.doors.length,1)
   enter(g,a,0,time)
   assert.equal(a.room,0)
@@ -360,7 +365,11 @@ test('goal restores the held item, has only a return door, and requires everyone
   reachGoal(b)
   assert.equal(g.result,null)
   reachGoal(a)
+  assert.equal(g.result,null)
+  const phone=approach(g,b,'phone')
+  g.act(b.id,{type:'answer',id:phone},++time)
   assert.equal(g.result,'win')
+  assert.deepEqual(g.loot,['notebook'])
   assert.equal(g.ended,time)
   assert.throws(()=>enter(g,a,0,time))
 })

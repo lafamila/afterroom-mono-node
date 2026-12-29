@@ -42,10 +42,11 @@ test('paint is attached to the room, visible to peers and survives carrying the 
   assert.deepEqual(g.view(a.id, 1500).room.paint, [])
   enter(0)
   assert.equal(g.view(a.id, 1500).room.goal, true)
-  assert.equal(a.held, null)
+  assert.equal(a.held.id, '0-spray')
   enter(0)
   assert.deepEqual(g.view(a.id, 1500).room.paint, wall.paint)
-  assert.ok(g.objects(a).some((o) => o.id === '0-spray'))
+  assert.equal(a.held.id, '0-spray')
+  assert.ok(!g.objects(a).some((o) => o.id === '0-spray'))
 })
 
 test('spray crosses from past to present without disclosing the painter or future edits', () => {

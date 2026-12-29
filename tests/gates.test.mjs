@@ -12,7 +12,9 @@ function game(seed, count = 8, players = 2) {
 
 function at(p, target) {
   const radius = target.kind ? kinds[target.kind].radius : 0
-  const fraction = 1 - (radius + .4) / Math.hypot(target.x, target.z)
+  const length = Math.hypot(target.x, target.z)
+  if (length < radius + .4) return Object.assign(p, { x: target.x, z: target.z + radius + .4 })
+  const fraction = 1 - (radius + .4) / length
   Object.assign(p, { x: target.x * fraction, z: target.z * fraction })
 }
 
@@ -66,7 +68,7 @@ test('seeded gate conditions stay private and always have a matching door and us
           assert.ok(kind.portable)
           assert.equal(forward, false)
         } else {
-          assert.ok(!kind.portable && (kind.writable || kind.switchable))
+          assert.ok(!kind.portable && (kind.writable || kind.switchable || item.kind === 'cabinet'))
         }
       }
     }
@@ -91,9 +93,10 @@ test('a visible lock rejects direct traversal, remote or unrelated interactions 
   assert.equal(g.closedGate(p), gate)
 })
 
-test('matching read, write, power or pickup actions unlock once for everyone and survive dropping the key', () => {
+test('matching read, write, drawer, power or pickup actions unlock once and survive dropping the key', () => {
   for (const [seed, count, type, action] of [
-    ['test/53', 5, 'use', 'read'], ['test/15', 5, 'use', 'write'],
+    ['test/53', 5, 'use', 'read'], ['test/53', 5, 'use', 'write'],
+    ['test/15', 5, 'use', 'drawer'],
     ['alpha', 8, 'use', 'toggle'], ['alpha', 8, 'carry', 'pickup'],
   ]) {
     const g = game(seed, count), [p, peer] = g.players
@@ -241,7 +244,8 @@ test('a solo explorer can complete every room count without carrying a side-rout
         if (gate.type === 'wait') now += gate.delay
         else {
           const item = g.objects(p).find(o => o.id === gate.item)
-          interact(g, p, item, kinds[item.kind].writable ? 'read' : 'toggle', now)
+          const action = item.kind === 'cabinet' ? 'drawer' : kinds[item.kind].writable ? 'read' : 'toggle'
+          interact(g, p, item, action, now)
         }
       }
       assert.deepEqual(doorIn(g.view(p.id, now), door), door)
@@ -249,6 +253,10 @@ test('a solo explorer can complete every room count without carrying a side-rout
       assert.equal(p.room, next)
       assert.equal(p.held, null)
     }
+    const phone = g.view(p.id, now).objects.find(o => o.kind === 'phone')
+    assert.equal(phone.ringing, true)
+    assert.equal(g.result, null)
+    interact(g, p, phone, 'answer', ++now)
     assert.equal(g.result, 'win')
   }
 })
