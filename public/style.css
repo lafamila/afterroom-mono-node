@@ -493,7 +493,16 @@ dialog #toast {
   font-variant-numeric: tabular-nums;
 }
 #view.painting ~ #reticle {
-  display: none;
+  border: 2px solid #fff3df;
+  background: #f13f26;
+  box-shadow: 0 0 0 1px #25170c99;
+  width: 10px;
+  height: 10px;
+}
+@media (pointer: coarse) {
+  #view.painting ~ #reticle {
+    display: none;
+  }
 }
 #reticle {
   top: 50%;

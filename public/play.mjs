@@ -1,4 +1,4 @@
-import { clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
+import { canWrite, clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
 import { createSprayer } from './spray.mjs'
 import { createScene } from './scene.mjs'
 
@@ -25,10 +25,6 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     endStroke()
     aiming = enabled
     canvas.classList.toggle('painting', enabled)
-    if (enabled && document.pointerLockElement === canvas) {
-      captured = false
-      document.exitPointerLock()
-    }
   }
   let game,
     lobby,
@@ -68,6 +64,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   function stop() {
     cancelAnimationFrame(frame)
     setAim(false)
+    resumeLook = fallbackLook = false
     document.exitPointerLock?.()
     audio.ambience(null)
     chat.hidden = true
@@ -128,6 +125,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       }
     }
     if (fresh || game.me.held?.id !== g.me.held?.id) setAim(g.me.held?.kind === 'spray')
+    if (drawing && g.me.held?.remaining === 0) endStroke()
     camera.held = g.me.held
     game = g
     $('room').hidden = !g.room.goal
@@ -223,6 +221,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (item.kind === 'cabinet') return item.open ? '닫기' : '열기'
     if (item.kind === 'spray' && camera.held?.id === item.id) return aiming ? '둘러보기' : '그리기'
     const kind = kinds[item.kind]
+    if (item.kind === 'board' && canWrite(item, camera.held)) return '쓰기'
     if (kind.writable) return '읽기'
     if (kind.switchable) return '전원'
     return ''
@@ -409,12 +408,37 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     $('mute').onclick = () => ($('mute').textContent = sound(true))
     $('quit').onclick = () => send('leave')
   }
-  // Browsers may consume Escape when releasing a captured mouse.
-  let captured = false
+  // Keep the mouse locked between clicks. Touch and pen use absolute canvas coordinates.
+  let captured = false,
+    fallbackLook = false,
+    resumeLook = false
+  function lockMouse() {
+    if (!active() || document.pointerLockElement === canvas) return
+    if (!canvas.requestPointerLock) {
+      fallbackLook = true
+      return
+    }
+    try {
+      canvas.requestPointerLock()?.catch(() => {
+        fallbackLook = true
+      })
+    } catch {
+      fallbackLook = true
+    }
+  }
+  document.addEventListener('pointerlockerror', () => {
+    fallbackLook = true
+  })
+  dialog.addEventListener('close', () => {
+    if (resumeLook && active()) lockMouse()
+  })
   document.addEventListener('pointerlockchange', () => {
     const wasCaptured = captured
     captured = document.pointerLockElement === canvas
-    if (wasCaptured && !captured && active()) pause()
+    if (captured) {
+      fallbackLook = false
+      resumeLook = true
+    } else if (wasCaptured && active()) pause()
   })
   function beginChat() {
     clear()
@@ -427,6 +451,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     const text = $('message').value.trim()
     $('message').value = ''
     chat.hidden = true
+    if (resumeLook) lockMouse()
     if (text && (await send('chat', { text }))) audio.play('chat')
   }
 
@@ -457,14 +482,22 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       const next = await send('read', { id: item.id })
       transit = false
       if (!next?.game || game.result) return
+      const note = [...game.objects, game.me.held].find((o) => o?.id === item.id)
+      if (!note) return
+      const editable = canWrite(note, game.me.held)
       open(
         kind.name,
-        '<form id="memo"><label>남겨진 메시지<textarea maxlength="240" placeholder="다른 탐사원에게 메시지를 남기세요.">' +
-          escape(item.text) +
-          '</textarea></label><button class="primary">저장하기</button></form>',
+        '<form id="memo"><label>남겨진 메시지<textarea maxlength="240" ' +
+          (editable ? 'placeholder="다른 탐사원에게 메시지를 남기세요."' : 'readonly') +
+          '>' +
+          escape(note.text) +
+          '</textarea></label>' +
+          (editable ? '<button class="primary">저장하기</button>' : '') +
+          '</form>',
       )
-      $('memo').dataset.id = item.id
-      $('memo').dataset.text = item.text
+      $('memo').dataset.id = note.id
+      $('memo').dataset.text = note.text
+      if (!editable) return
       $('memo').onsubmit = async (e) => {
         e.preventDefault()
         if (await send('write', { id: item.id, text: $('memo').querySelector('textarea').value })) {
@@ -502,6 +535,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       if (e.code === 'Escape') {
         chat.hidden = true
         $('message').blur()
+        if (resumeLook) lockMouse()
       }
       return
     }
@@ -523,8 +557,30 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     Math.abs(e.clientX / canvas.clientWidth - 0.75) < 0.15 &&
     e.clientY > canvas.clientHeight * 0.68
   canvas.oncontextmenu = (e) => e.preventDefault()
+  const sampleCenter = () => spray.sample(game, canvas.clientWidth / 2, canvas.clientHeight / 2)
+  canvas.onmousedown = (e) => {
+    if (!active() || e.button !== 0 || e.sourceCapabilities?.firesTouchEvents) return
+    if (!captured && (!fallbackLook || !aiming)) {
+      lockMouse()
+      return
+    }
+    if (!aiming) return
+    if (camera.held?.remaining === 0) return audio.play('empty', 'spray')
+    flush()
+    drawing = true
+    sampleCenter()
+  }
+  document.addEventListener('mouseup', (e) => {
+    if (e.button === 0 && drawing && drag == null) endStroke()
+  })
+  document.addEventListener('mousemove', (e) => {
+    if (!active() || !(captured || (fallbackLook && e.target === canvas))) return
+    look(e.movementX * 0.0025, -e.movementY * 0.0025)
+    if (drawing && drag == null) sampleCenter()
+  })
   canvas.onpointerdown = (e) => {
-    if (!active()) return
+    if (!active() || e.pointerType === 'mouse') return
+    e.preventDefault()
     if (e.pointerType === 'touch' && drag != null) {
       tap = null
       pause()
@@ -536,11 +592,10 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     drag = e.pointerId
     canvas.setPointerCapture(e.pointerId)
     if (aiming && e.button === 0 && !(touch.matches && onHeld(e))) {
+      if (camera.held?.remaining === 0) return audio.play('empty', 'spray')
       flush()
       drawing = spray.sample(game, lastX, lastY)
     }
-    if (e.pointerType === 'mouse' && !aiming && canvas.requestPointerLock)
-      canvas.requestPointerLock()?.catch(() => {})
   }
   canvas.onpointercancel = () => {
     drag = tap = null
@@ -553,11 +608,8 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     else if (tap && onHeld(e) && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 12) interact('KeyR')
     tap = null
   }
-  document.addEventListener('mousemove', (e) => {
-    if (active() && document.pointerLockElement === canvas) look(e.movementX * 0.0025, -e.movementY * 0.0025)
-  })
   canvas.onpointermove = (e) => {
-    if (!active() || e.pointerId !== drag || document.pointerLockElement) return
+    if (!active() || e.pointerType === 'mouse' || e.pointerId !== drag || document.pointerLockElement) return
     if (drawing) spray.sample(game, e.clientX, e.clientY)
     else look((e.clientX - lastX) * 0.006, (lastY - e.clientY) * 0.006)
     lastX = e.clientX

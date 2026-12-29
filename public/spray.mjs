@@ -1,4 +1,5 @@
 import { aimAtWall, wallPoint } from './walls.mjs'
+import { meterPaint } from './paint-budget.mjs'
 import { sprayReach } from './rules.mjs'
 
 // Keep local strokes visible until the server returns the painted room.
@@ -31,7 +32,7 @@ export function createSprayer(canvas, camera, audio, send) {
     const uv = [Number(hit.u.toFixed(5)), Number(hit.v.toFixed(5))]
     if (batch?.points.length === 32) flush()
     if (!batch) {
-      batch = { room, wall: hit.wall, points: previous ? [previous.uv] : [] }
+      batch = { id: camera.held.id, room, wall: hit.wall, points: previous ? [previous.uv] : [] }
       pending.add(batch)
       timer = setTimeout(flush, 100)
     }
@@ -45,6 +46,7 @@ export function createSprayer(canvas, camera, audio, send) {
   }
 
   function sample(game, x, y) {
+    if (camera.held?.kind !== 'spray' || !camera.held.remaining) return false
     const { room, objects } = game
     const width = canvas.clientWidth,
       height = canvas.clientHeight
@@ -78,9 +80,17 @@ export function createSprayer(canvas, camera, audio, send) {
   }
 
   function preview(room) {
-    if (!pending.size) return room
-    const local = [...pending].filter((stroke) => stroke.room === room.id)
-    return { ...room, paint: room.paint.concat(local), paintVersion: version }
+    if (!pending.size || camera.held?.kind !== 'spray') return room
+    let remaining = camera.held.remaining
+    const local = []
+    for (const stroke of pending) {
+      if (!remaining) break
+      if (stroke.id !== camera.held.id || stroke.room !== room.id) continue
+      const mark = meterPaint(room, stroke.wall, stroke.points, remaining)
+      remaining = mark.remaining
+      local.push({ wall: stroke.wall, points: mark.points })
+    }
+    return local.length ? { ...room, paint: room.paint.concat(local), paintVersion: version } : room
   }
   return { sample, lift, preview }
 }
