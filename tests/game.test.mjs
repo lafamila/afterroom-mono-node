@@ -20,7 +20,11 @@ function enter(g,p,idx) {
 }
 
 function follow(g,p) {
-  enter(g,p,g.world.links[p.room].findIndex(edge=>edge.guide))
+  const {route,links}=g.world
+  const next=route[route.indexOf(p.room)+1]
+  const exits=links[p.room]
+  const index=exits.findIndex(edge=>edge.to===next)
+  enter(g,p,(index+exits.length-(g.effect(p)==='redirect'?1:0))%exits.length)
 }
 
 function approach(g,p,kind) {
@@ -69,7 +73,7 @@ test('room counts 5–30 have deterministic geometry, furniture, directed connec
       for (const item of items) {
         assert.ok(fits(r,items.filter(o=>o!==item),item,kinds[item.kind].radius))
       }
-      assert.equal(links[id].find(e=>e.guide).to,route[i+1])
+      assert.ok(links[id].some(e=>e.to===route[i+1]))
     }
   }
   assert.equal(themes.size,5)
@@ -103,20 +107,15 @@ test('every sampled door can be approached from spawn around the seeded furnitur
   }
 })
 
-test('private clue sets reconstruct the guide path without broadcasting the graph',()=>{
+test('views never disclose routes, history, door labels or hidden effects',()=>{
   const g=game()
-  const views=members.map(m=>g.view(m.id,now))
-  const clues=views.flatMap(v=>v.clues)
-  assert.equal(clues.length,g.world.rooms.length-1)
-  assert.equal(new Set(clues.map(c=>c.room)).size,clues.length)
-  for (const v of views) {
-    assert.ok(v.clues.length>0 && v.clues.length<clues.length)
-    assert.ok(!('links' in v) && !('route' in v))
-    assert.ok(v.room.doors.every(d=>!('to' in d)))
-  }
-  for (const {room,label} of clues) {
-    const idx=g.world.rooms[room].doors.findIndex(d=>d.label===label)
-    assert.ok(g.world.links[room][idx].guide)
+  const p=g.players[0]
+  pickup(g,p,'clock')
+  follow(g,p)
+  for(const {id} of members) {
+    const v=g.view(id,now)
+    assert.doesNotMatch(JSON.stringify(v),/"(links|route|clues|trail|effect|effects|interference|label|guide|to)":/)
+    assert.ok(v.room.doors.every(d=>Object.keys(d).sort().join()==='id,x,yaw,z'))
   }
 })
 
@@ -217,23 +216,86 @@ test('overwriting a board replaces its contents and carrying a note keeps its te
   assert.equal(moved.room,b.room)
 })
 
-test('powered clock changes era and powered radio changes destination at the same door',()=>{
-  for (const kind of ['clock','radio']) {
-    const g=game(), [powered,off]=g.players
-    const id=pickup(g,powered,kind)
-    g.act(powered.id,{type:'toggle',id},now)
-    enter(g,powered,0)
-    enter(g,off,0)
-    if (kind==='clock') {
-      assert.equal(powered.room,off.room)
-      assert.notEqual(powered.past,off.past)
-    } else assert.notEqual(powered.room,off.room)
-    assert.equal(powered.held.id,id)
-    assert.equal(powered.held.on,true)
+test('each portable kind can have different effects and each seed reproduces them',()=>{
+  const byKind=new Map()
+  let sameKindDifferentEffect=false
+  for(let i=0;i<48;i++) {
+    const g=game({seed:'discovery-'+i})
+    const {origins,effects}=g.world
+    assert.deepEqual(effects,generate('discovery-'+i,8).effects)
+    const seen=new Map()
+    for(const o of origins) {
+      assert.equal(effects.has(o.id),!!kinds[o.kind].portable)
+      if(!kinds[o.kind].portable) continue
+      const effect=effects.get(o.id)
+      if(!byKind.has(o.kind)) byKind.set(o.kind,new Set())
+      byKind.get(o.kind).add(effect)
+      if(seen.has(o.kind)&&seen.get(o.kind)!==effect) sameKindDifferentEffect=true
+      seen.set(o.kind,effect)
+    }
+  }
+  assert.ok(sameKindDifferentEffect)
+  for(const [name,kind] of Object.entries(kinds)) {
+    if(kind.portable) assert.deepEqual(byKind.get(name),new Set(['shift','redirect','relay',null]))
   }
 })
 
-test('chat lasts exactly ten seconds and silently observes noise, distance, eras and radio range',()=>{
+test('door effects follow the individual object, with switchable objects requiring power',()=>{
+  const covered=new Set()
+  for(let i=0;i<16;i++) for(const kind of ['clock','radio','notebook']) {
+    const g=game({seed:'effects-'+i}),[a,b]=g.players
+    const id=pickup(g,a,kind)
+    const effect=g.world.effects.get(id)
+    if(kinds[kind].switchable) {
+      assert.equal(g.effect(a),null)
+      g.act(a.id,{type:'toggle',id},now)
+    }
+    covered.add(effect)
+    enter(g,a,0)
+    enter(g,b,0)
+    const edge=g.world.links[0][effect==='redirect'?1:0]
+    assert.equal(a.room,edge.to)
+    assert.equal(a.past,effect==='shift'?!edge.past:edge.past)
+    assert.equal(b.room,g.world.links[0][0].to)
+    assert.equal(g.effect(a),effect)
+  }
+  assert.equal(covered.size,4)
+})
+
+test('interference is seeded, avoids start and goal, and corrupts only delivered copies',()=>{
+  const maps=new Set()
+  for(let i=5;i<=30;i++) {
+    const {interference}=generate('quiet',i)
+    assert.deepEqual(interference,generate('quiet',i).interference)
+    assert.ok(interference.size>=1&&interference.size<i-2)
+    assert.ok(!interference.has(0)&&!interference.has(i-1))
+  }
+  for(let i=0;i<12;i++) maps.add([...generate('static-'+i,8).interference].join())
+  assert.ok(maps.size>1)
+  const g=game(),[a,b]=g.players
+  a.room=b.room=[...g.world.interference][0]
+  const text='서쪽 문 옆에 빨간 전등이 있어요 🔦'
+  g.act(a.id,{type:'chat',text},now)
+  const mine=g.view(a.id,now).chat[0],theirs=g.view(b.id,now).chat[0]
+  assert.equal(mine.text,text)
+  assert.notEqual(theirs.text,text)
+  assert.ok(/[░▒▓█]/.test(theirs.text)&&/[가-힣]/.test(theirs.text))
+  assert.equal(theirs.until,mine.until)
+  assert.ok(!JSON.stringify(g.view(b.id,now)).includes(text))
+  b.room=0
+  assert.equal(g.view(b.id,now+9999).chat[0].text,theirs.text)
+  assert.deepEqual(g.view(b.id,now+10000).chat,[])
+  b.room=a.room
+  b.past=true
+  g.act(a.id,{type:'chat',text:'비밀'},now+11000)
+  assert.deepEqual(g.view(b.id,now+11000).chat,[])
+  b.past=false
+  g.act(b.id,{type:'chat',text:'👩‍🚀'},now+12000)
+  assert.equal(g.view(b.id,now+12000).chat[0].text,'👩‍🚀')
+  assert.match(g.view(a.id,now+12000).chat.at(-1).text,/^[░▒▓█]$/)
+})
+
+test('chat lasts exactly ten seconds and silently observes noise, distance, eras and relay range',()=>{
   const g=game(), [a,b]=g.players
   const send=(text,elapsed)=>g.act(a.id,{type:'chat',text},now+elapsed)
   const texts=(p,elapsed)=>g.view(p.id,now+elapsed).chat.map(m=>m.text)
@@ -257,9 +319,10 @@ test('chat lasts exactly ten seconds and silently observes noise, distance, eras
   Object.assign(a,{x:0,z:0})
   send('멀리',13000)
   assert.deepEqual(texts(b,13000),['조용'])
-  const id=approach(g,a,'radio')
+  const relay=g.objects(a).find(o=>g.world.effects.get(o.id)==='relay')
+  const id=approach(g,a,relay.kind)
   g.act(a.id,{type:'pickup',id},now+13500)
-  g.act(a.id,{type:'toggle',id},now+13500)
+  if(kinds[relay.kind].switchable) g.act(a.id,{type:'toggle',id},now+13500)
   send('수신',14000)
   assert.deepEqual(texts(b,14000),['조용','수신'])
   assert.deepEqual(texts(a,14000),['소음','조용','과거','멀리','수신'])
@@ -294,7 +357,7 @@ test('goal restores the held item, has only a return door, and requires everyone
   assert.throws(()=>enter(g,a,0))
 })
 
-test('deadline applies without any player input, while unlimited mode survives and redistributes clues on leave',()=>{
+test('deadline applies without any player input, while unlimited mode survives and restores items on leave',()=>{
   const timed=game({minutes:10})
   assert.equal(timed.view('a',now+599999).result,null)
   assert.equal(timed.view('a',now+600000).result,'timeout')
@@ -305,7 +368,7 @@ test('deadline applies without any player input, while unlimited mode survives a
   const v=g.view('b',now+86400000)
   assert.equal(v.result,null)
   assert.equal(v.deadline,null)
-  assert.equal(v.clues.length,g.world.rooms.length-1)
+  assert.ok(!('clues' in v))
   assert.ok(v.objects.some(o=>o.id===item))
 })
 
@@ -344,7 +407,7 @@ test('past delivery cannot bury a present-day item',()=>{
 
 test('carrying something into the past cannot create a duplicate copy and a future drop stays in the future',()=>{
   const g=game(),[a,b]=g.players
-  const id=pickup(g,a,'notebook')
+  const id=pickup(g,a,'radio')
   enter(g,a,g.world.links[0].findIndex(e=>e.past))
   assert.ok(a.past)
   follow(g,a)
@@ -354,4 +417,23 @@ test('carrying something into the past cannot create a duplicate copy and a futu
   Object.assign(b,{room:a.room,past:true})
   assert.ok(!g.objects(b).some(o=>o.id===id))
   assert.equal(g.objects(a).filter(o=>o.id===id).length,1)
+})
+
+test('static affects a nearby receiver across a room boundary, without changing a clean copy',()=>{
+  const g=new Game({seed:'alpha',count:8,minutes:0},[...members,{id:'c',name:'서연'}],now)
+  const [a,b,c]=g.players
+  const noisy=[...g.world.interference].find(n=>n%5!==0&&!g.world.interference.has(n-1))
+  assert.ok(noisy)
+  Object.assign(a,{room:noisy-1,x:4,z:0})
+  Object.assign(b,{room:noisy,x:-4,z:0})
+  Object.assign(c,{room:noisy-1,x:3,z:0})
+  for(const item of g.layers[0]) if(item.kind==='fridge') item.on=false
+  const text='왼쪽에 있는 나무 문'
+  g.act(a.id,{type:'chat',text},now)
+  assert.equal(g.view(a.id,now).chat[0].text,text)
+  assert.equal(g.view(c.id,now).chat[0].text,text)
+  assert.notEqual(g.view(b.id,now).chat[0].text,text)
+  g.act(b.id,{type:'chat',text},now+500)
+  assert.equal(g.view(b.id,now+500).chat.at(-1).text,text)
+  assert.notEqual(g.view(a.id,now+500).chat.at(-1).text,text)
 })

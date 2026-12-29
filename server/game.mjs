@@ -9,6 +9,24 @@ const spawn = (i=1) => ({x:(i%3-1)*.62,z:1.6+Math.floor(i/3)*.64,yaw:0})
 const clean = (value,max) => typeof value==='string' ? value.trim().slice(0,max) : ''
 const location = (p) => ({x:p.x,z:p.z,room:p.room,past:p.past})
 
+const graphemes = new Intl.Segmenter('ko', {granularity:'grapheme'})
+
+// Distort once at delivery. A recipient cannot recover the original by reloading.
+function distort(text) {
+  const chars=Array.from(graphemes.segment(text), part=>part.segment)
+  const positions=chars.flatMap((ch,i)=>ch.trim()?[i]:[])
+  const blocks='░▒▓█'
+  const count=Math.ceil(positions.length*.48)
+  for(let i=0;i<count;i++) {
+    const pick=i+Math.floor(Math.random()*(positions.length-i))
+    const index=positions[pick]
+    positions[pick]=positions[i]
+    const block=blocks[Math.floor(Math.random()*blocks.length)]
+    chars[index]=block===chars[index]?'╳':block
+  }
+  return chars.join('')
+}
+
 export class Game {
   constructor(settings,members,now) {
     this.world=generate(settings.seed,settings.count)
@@ -16,7 +34,7 @@ export class Game {
     this.deadline=settings.minutes ? now+settings.minutes*60000 : null
     this.players=members.map(({id,name},i)=>({
       id,name,...spawn(i),
-      room:0,past:false,held:null,lastMove:now,budget:.2,chat:[],trail:[],events:[]
+      room:0,past:false,held:null,lastMove:now,budget:.2,chat:[],events:[]
     }))
     this.layers=[structuredClone(this.world.origins),structuredClone(this.world.origins)]
     this.serial=0
@@ -58,16 +76,21 @@ export class Game {
     }
   }
 
+  effect(p) {
+    const item=p.held
+    if(!item || (kinds[item.kind].switchable&&!item.on)) return null
+    return this.world.effects.get(item.id)
+  }
+
   enter(p,id,now) {
     const room=this.world.rooms[p.room]
     const idx=room.doors.findIndex(d=>d.id===id)
     requireRule(idx>=0&&reachable(room,p,room.doors[idx]),'문 앞으로 다가가세요.')
     const edges=this.world.links[p.room]
-    const edge=edges[p.held?.kind==='radio'&&p.held.on ? (idx+1)%edges.length : idx]
+    const effect=this.effect(p)
+    const edge=edges[effect==='redirect' ? (idx+1)%edges.length : idx]
     const dest=this.world.rooms[edge.to]
-    const past=!dest.goal&&!room.goal&&(p.held?.kind==='clock'&&p.held.on ? !edge.past : edge.past)
-    p.trail.push({from:p.room,label:room.doors[idx].label,to:dest.id,past})
-    p.trail=p.trail.slice(-24)
+    const past=!dest.goal&&!room.goal&&(effect==='shift' ? !edge.past : edge.past)
     if (p.held && dest.goal) this.restore(p.held.id)
     const arrival={room:dest.id,past}
     const nearby=this.players.filter(v=>v!==p&&v.room===dest.id&&v.past===past)
@@ -86,7 +109,7 @@ export class Game {
 
   audible(a,b) {
     const noise = p => this.objects(p).some(o=>o.kind==='fridge'&&o.on)
-    const relay = p => p.held?.kind==='radio'&&p.held.on
+    const relay = p => this.effect(p)==='relay'
     const worldPoint=p=>({x:p.x+(p.room%5)*15,z:p.z+Math.floor(p.room/5)*15})
     const limit=relay(a)||relay(b) ? 36 : noise(a)||noise(b) ? 4 : 12
     return a.past===b.past && distance(worldPoint(a),worldPoint(b))<=limit
@@ -114,9 +137,15 @@ export class Game {
       requireRule(text&&(!p.lastChat||now-p.lastChat>=400),'잠시 후 다시 보내세요.')
       p.lastChat=now
       const msg={id:++this.serial,name:p.name,text,until:now+10000}
-      for(const other of this.players) if(p===other||this.audible(p,other)) {
+      const {interference}=this.world
+      let noisy
+      for(const other of this.players) {
+        if(p!==other&&!this.audible(p,other)) continue
         other.chat=other.chat.filter(m=>m.until>now)
-        other.chat.push(msg)
+        if(other!==p&&(interference.has(p.room)||interference.has(other.room))) {
+          noisy ??= {...msg,text:distort(text)}
+          other.chat.push(noisy)
+        } else other.chat.push(msg)
       }
       return
     }
@@ -141,7 +170,7 @@ export class Game {
     const kind=kinds[item.kind]
     if(a.type==='pickup'&&kind.portable) {
       requireRule(!p.held,'먼저 든 물건을 내려놓으세요.')
-      requireRule(!this.players.some(v=>v.held?.id===item.id),'물건이 다른 시간대에 묶여 있습니다.')
+      requireRule(!this.players.some(v=>v.held?.id===item.id),'지금은 들 수 없습니다.')
       this.change(p,item,{owner:p.id},now,'pickup')
       p.held=item
     } else if(a.type==='toggle'&&kind.switchable) {
@@ -153,13 +182,8 @@ export class Game {
 
   view(id,now) {
     this.check(now)
-    const i=this.players.findIndex(p=>p.id===id)
-    const me=this.players[i]
-    const {rooms,links,route}=this.world
-    const clues=[]
-    for (const [j,n] of route.slice(0,-1).entries()) {
-      if (j%this.players.length===i) clues.push({room:n,label:rooms[n].doors[links[n].findIndex(e=>e.guide)].label})
-    }
+    const me=this.players.find(p=>p.id===id)
+    const {rooms}=this.world
     me.chat=me.chat.filter(m=>m.until>now)
     me.events=me.events.filter(m=>m.until>now)
     return {
@@ -168,7 +192,7 @@ export class Game {
       room:{...rooms[me.room],past:me.past},me:{...location(me),yaw:me.yaw,held:me.held},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
         .map(p=>({id:p.id,name:p.name,x:p.x,z:p.z,yaw:p.yaw,held:p.held})),
-      objects:this.objects(me),chat:me.chat,trail:me.trail,clues,events:me.events
+      objects:this.objects(me),chat:me.chat,events:me.events
     }
   }
 }

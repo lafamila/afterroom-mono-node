@@ -57,7 +57,7 @@ export function generate(seed,count) {
     const w=10+2*random(3), d=9+2*random(3)
     const positions=[{x:0,z:-d/2,yaw:0},{x:w/2,z:0,yaw:Math.PI/2},{x:-w/2,z:0,yaw:-Math.PI/2}]
     const doors=positions.slice(0,goal?1:index===0?3:2+random(2)).map((pos,i)=>({
-      ...pos,id:id+'-'+i,label:goal?'R':'ABC'[i]
+      ...pos,id:id+'-'+i
     }))
     const room={id,w,d,doors,goal,rects:floor(w,d,id===0?0:random(4)),theme:random(5),seed:random(1e8)}
     rooms[id]=room
@@ -68,11 +68,22 @@ export function generate(seed,count) {
     origins.push(...furnish(room,random))
     // A spanning route keeps every seed solvable. Side links can lead to an earlier
     // room or to a different era of a later room, independently of its return door.
-    const edges=[{to:route[index+1],past:false,guide:true}]
-    if (!index) edges.push({to:route[2],past:true,guide:false})
+    const edges=[{to:route[index+1],past:false}]
+    if (!index) edges.push({to:route[2],past:true})
     const candidates=shuffle(route.slice(0,-1).filter(n=>n!==id&&!edges.some(e=>e.to===n)),random)
-    while(edges.length<doors.length) edges.push({to:candidates.pop()??0,past:!!random(3),guide:false})
+    while(edges.length<doors.length) edges.push({to:candidates.pop()??0,past:!!random(3)})
     links[id]=shuffle(edges,random)
   }
-  return {rooms,links,origins,route}
+  // Keep anomalies independent of the random stream for geometry and door links.
+  const draw=randomSource('items/'+seed)
+  const effects=new Map()
+  let deck=[]
+  for(const item of origins) {
+    if(!kinds[item.kind].portable) continue
+    if(!deck.length) deck=shuffle(['shift','redirect','relay',null],draw)
+    effects.set(item.id,deck.pop())
+  }
+  const candidates=shuffle(route.slice(1,-1),randomSource('static/'+seed))
+  const interference=new Set(candidates.slice(0,Math.ceil(candidates.length/4)))
+  return {rooms,links,origins,route,effects,interference}
 }
