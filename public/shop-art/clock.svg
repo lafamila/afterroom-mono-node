@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="body" x2=".4" y2="1"><stop stop-color="#ff8a50"/><stop offset=".35" stop-color="#ce4529"/><stop offset=".9" stop-color="#92281a"/><stop offset="1" stop-color="#632317"/></linearGradient>
+    <radialGradient id="face"><stop stop-color="#fff6dc"/><stop offset=".8" stop-color="#f5dda8"/><stop offset="1" stop-color="#c39b62"/></radialGradient>
+    <path id="ticks" d="M60 31v8M77 35l-3 5m15 8-5 3" fill="none" stroke="#453b2c" stroke-width="2.6"/>
+    <g id="bell">
+      <path d="M36 34 23 13" stroke="#ac773f" stroke-width="5"/>
+      <path d="M10 33Q9 9 34 10q7 0 11 5L14 37z" fill="url(#body)" stroke="#69291e" stroke-width="1.5"/>
+      <path d="m12 37 34-22" stroke="#f06836" stroke-width="3"/>
+      <path d="m20 9 3 4" stroke="#e7ae5c" stroke-width="6"/>
+      <path d="M24 100l-6 10h8l10-12" fill="#b68948"/>
+    </g>
+  </defs>
+  <use href="#bell"/><use href="#bell" transform="translate(120 0) scale(-1 1)"/>
+  <path d="M60 25V11m-9 0h18" stroke="#d5aa66" stroke-width="5"/>
+  <circle cx="60" cy="64" r="45" fill="url(#body)" stroke="#57241a" stroke-width="2"/>
+  <circle cx="60" cy="64" r="37" fill="url(#face)" stroke="#dda351" stroke-width="4"/>
+  <use href="#ticks"/><use href="#ticks" transform="rotate(90 60 64)"/><use href="#ticks" transform="rotate(180 60 64)"/><use href="#ticks" transform="rotate(270 60 64)"/>
+  <path d="m43 49 17 15 26-10" fill="none" stroke="#23251e" stroke-linecap="round" stroke-width="4"/>
+  <path d="m66 54-21 36" stroke="#c83920" stroke-width="2"/>
+  <circle cx="60" cy="64" r="4.5" fill="#864122"/>
+  <path fill="none" stroke="#fffde3" stroke-width="2" opacity=".7" d="M32 51q7-14 22-17"/>
+</svg>

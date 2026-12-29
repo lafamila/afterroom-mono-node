@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="wood" x2=".3" y2="1"><stop stop-color="#e49a53"/><stop offset=".6" stop-color="#b15a2a"/><stop offset="1" stop-color="#7d3721"/></linearGradient>
+    <linearGradient id="knob" x2=".5" y2="1"><stop stop-color="#f2ddb4"/><stop offset="1" stop-color="#92714c"/></linearGradient>
+  </defs>
+  <g transform="rotate(-5 60 60)">
+    <path d="M15 89h15v9H15zm75 0h15v9H90z" fill="#272720"/>
+    <path fill="none" stroke="#a99a81" stroke-width="2.5" d="m20 43 85-9"/>
+    <circle cx="106" cy="34" r="3" fill="#5f594b"/>
+    <path fill="none" stroke="#302e25" stroke-width="7" d="M20 47V22h80v25"/>
+    <path d="M28 22h64" stroke="#996d4a" stroke-width="4"/>
+    <path d="M20 36v8m80-8v8" stroke="#d7ac60" stroke-width="9"/>
+    <rect x="5" y="40" width="111" height="55" rx="7" fill="url(#wood)" stroke="#703721" stroke-width="2"/>
+    <rect x="10" y="45" width="101" height="44" rx="3" fill="#43382a" stroke="#efaf68" stroke-width="2"/>
+    <circle cx="35" cy="67" r="19" fill="#171d1c" stroke="#b78245" stroke-width="2"/>
+    <path d="M25 53h20m-24 4h28m-30 4h32m-33 4h34m-34 4h34m-33 4h32m-30 4h28m-24 4h20" stroke="#b59c76" stroke-width="2"/>
+    <path d="M60 50h46v13H60z" fill="#f1ce88" stroke="#b59c76" stroke-width="1.6"/>
+    <path d="M63 52v4m4-4v3m4-3v4m4-4v3m4-3v4m4-4v3m4-3v4m4-4v3m4-3v4m4-4v3m4-3v4M63 59h40" stroke="#483a2e"/>
+    <path d="M79 51v11" stroke="#c93722" stroke-width="2"/>
+    <g fill="url(#knob)" stroke="#261d16" stroke-width="2"><circle cx="70" cy="76" r="9"/><circle cx="96" cy="76" r="9"/></g>
+    <path d="m67 70 2 5m24-5 2 5" stroke="#39352b" stroke-width="2"/>
+  </g>
+</svg>
