@@ -1,0 +1,30 @@
+# afterroom-web-node
+- **Lifecycle**: STANDALONE_DEPLOY
+- **Status**: draft
+- **Port**: 3055
+- **Auth**: serviceKey `afterroom`
+
+## 워크스페이스 대원칙
+../CLAUDE.md 를 따른다. Node 24, 브라우저 WebGL2. 테스트는 npm test.
+
+## 인증 결정표
+| 항목 | 결정 |
+|---|---|
+| serviceKey | afterroom, game |
+| 등급 | visitor, player, superadmin |
+| visitor | 코드 참가와 경기 가능. 친구 초대 불가 |
+| superadmin | Auth is_super_admin 기반. 방장 및 친구 검사를 동일 적용 |
+| OIDC | confidential authorization code, PKCE S256, nonce, state |
+| callback | http://localhost:3055/auth/callback 또는 PUBLIC_ORIGIN 아래 동일 경로 |
+| 시작 | GET /auth/login 으로 OhAuth 이동 |
+| 검증 | 서버 서명·만료·정책 검사 및 갱신, HttpOnly 세션 쿠키 |
+| 인가 | player 이상은 친구 목록·초대 가능. 수락 시 관계 재검사 |
+| 거부 | 해당 세션에 오류 안내, 카카오 게임 제한 준수 |
+| 서비스 credential | 별도 없음. 사용자 토큰으로 chat-api-nest 사용 |
+| 환경 변수 | .env.example 참조. 브라우저에 비밀값 및 토큰 전송 금지 |
+
+## 검토
+public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성. npm run lint, npm test, npm run test:browser, npm run test:auth 순으로 검증. 루트 계획은 ../.idea/AFTERROOM.md. 소스 직접 실행으로 빌드 산출물 없음.
+
+## Build Artifact Retention
+[.build-artifacts.json](.build-artifacts.json) 기준. Node는 소스 그대로 실행하며 별도 번들은 없다. Blender 모델 원본, 편집 스크립트와 웹 메시를 함께 유지한다. 플랫폼별 최신 검증 빌드만 보존하는 루트 원칙 25를 따른다.
