@@ -15,10 +15,11 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   const keys = new Set()
   const camera = { x: 0, z: 0, y: 1.59, yaw: 0, pitch: 0, held: null }
   const spray = createSprayer(canvas, camera, audio, send)
-  let aiming = false,
-    drawing = false
+  let aiming = false
+  /** @type {'mouse'|'key'|'touch'|null} */
+  let drawing = null
   function endStroke() {
-    drawing = false
+    drawing = null
     spray.lift()
   }
   function setAim(enabled) {
@@ -161,7 +162,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     const heldActions = []
     if (camera.held && !touch.matches) {
       const label = useLabel(camera.held)
-      if (label) heldActions.push(['R', label])
+      if (label) heldActions.push([camera.held.kind === 'spray' ? '좌클릭 / R' : 'R', label])
       heldActions.push(['Q', '내려놓기'])
     }
     promptActions('held', heldActions)
@@ -219,7 +220,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (!item.kind) return '문 열기'
     if (item.kind === 'phone') return item.ringing ? '전화 받기' : ''
     if (item.kind === 'cabinet') return item.open ? '닫기' : '열기'
-    if (item.kind === 'spray' && camera.held?.id === item.id) return aiming ? '둘러보기' : '그리기'
+    if (item.kind === 'spray' && camera.held?.id === item.id) return '분사'
     const kind = kinds[item.kind]
     if (item.kind === 'board' && canWrite(item, camera.held)) return '쓰기'
     if (kind.writable) return '읽기'
@@ -390,6 +391,11 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if ($('progress').textContent !== progress) $('progress').textContent = progress
     for (const el of $('chats').children) if (+el.dataset.until <= now) el.hidden = true
     if (scene) {
+      if (aiming && active()) {
+        const inRange = spray.target(game, canvas.clientWidth / 2, canvas.clientHeight / 2)
+        canvas.classList.toggle('in-range', !!inRange)
+        if (drawing === 'key' || drawing === 'mouse') sampleCenter()
+      }
       scene.draw(spray.preview(game.room), camera, game.objects, game.players, time / 1000)
       audio.ambience(game.room, game.objects, camera)
     }
@@ -464,7 +470,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     const kind = kinds[item.kind]
     endStroke()
     if (code === 'KeyR' && item.kind === 'spray') {
-      setAim(!aiming)
+      beginSpray('key')
       return
     }
     if (code === 'KeyF') {
@@ -545,7 +551,10 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       if (!e.repeat) interact(e.code)
     } else keys.add(e.code)
   })
-  document.addEventListener('keyup', (e) => keys.delete(e.code))
+  document.addEventListener('keyup', (e) => {
+    keys.delete(e.code)
+    if (e.code === 'KeyR' && drawing === 'key') endStroke()
+  })
   function look(yaw, pitch) {
     camera.yaw += yaw
     camera.pitch = clamp(camera.pitch + pitch, -1.4, 1.4)
@@ -558,25 +567,25 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     e.clientY > canvas.clientHeight * 0.68
   canvas.oncontextmenu = (e) => e.preventDefault()
   const sampleCenter = () => spray.sample(game, canvas.clientWidth / 2, canvas.clientHeight / 2)
+  function beginSpray(source) {
+    if (camera.held?.remaining === 0) return audio.play('empty', 'spray')
+    if (!aiming) setAim(true)
+    flush()
+    drawing = source
+    if (!sampleCenter()) toast('가까운 벽을 조준하세요.')
+  }
   canvas.onmousedown = (e) => {
     if (!active() || e.button !== 0 || e.sourceCapabilities?.firesTouchEvents) return
-    if (!captured && (!fallbackLook || !aiming)) {
-      lockMouse()
-      return
-    }
-    if (!aiming) return
-    if (camera.held?.remaining === 0) return audio.play('empty', 'spray')
-    flush()
-    drawing = true
-    sampleCenter()
+    if (!captured && (!fallbackLook || !aiming)) lockMouse()
+    if (camera.held?.kind === 'spray') beginSpray('mouse')
   }
   document.addEventListener('mouseup', (e) => {
-    if (e.button === 0 && drawing && drag == null) endStroke()
+    if (e.button === 0 && drawing === 'mouse') endStroke()
   })
   document.addEventListener('mousemove', (e) => {
     if (!active() || !(captured || (fallbackLook && e.target === canvas))) return
     look(e.movementX * 0.0025, -e.movementY * 0.0025)
-    if (drawing && drag == null) sampleCenter()
+    if (drawing === 'mouse' || drawing === 'key') sampleCenter()
   })
   canvas.onpointerdown = (e) => {
     if (!active() || e.pointerType === 'mouse') return
@@ -594,7 +603,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (aiming && e.button === 0 && !(touch.matches && onHeld(e))) {
       if (camera.held?.remaining === 0) return audio.play('empty', 'spray')
       flush()
-      drawing = spray.sample(game, lastX, lastY)
+      drawing = spray.sample(game, lastX, lastY) ? 'touch' : null
     }
   }
   canvas.onpointercancel = () => {
@@ -605,7 +614,14 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (e.pointerId !== drag) return
     drag = null
     if (drawing) endStroke()
-    else if (tap && onHeld(e) && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 12) interact('KeyR')
+    else if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 12) {
+      if (onHeld(e)) {
+        if (camera.held.kind === 'spray') {
+          setAim(!aiming)
+          toast(aiming ? '그리기' : '둘러보기')
+        } else interact('KeyR')
+      } else if (aiming && camera.held?.remaining) toast('가까운 벽을 터치하세요.')
+    }
     tap = null
   }
   canvas.onpointermove = (e) => {

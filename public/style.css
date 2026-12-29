@@ -494,10 +494,13 @@ dialog #toast {
 }
 #view.painting ~ #reticle {
   border: 2px solid #fff3df;
-  background: #f13f26;
+  background: transparent;
   box-shadow: 0 0 0 1px #25170c99;
   width: 10px;
   height: 10px;
+}
+#view.painting.in-range ~ #reticle {
+  background: #f13f26;
 }
 @media (pointer: coarse) {
   #view.painting ~ #reticle {

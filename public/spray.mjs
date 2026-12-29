@@ -45,13 +45,19 @@ export function createSprayer(canvas, camera, audio, send) {
     }
   }
 
-  function sample(game, x, y) {
+  function target(game, x, y) {
     if (camera.held?.kind !== 'spray' || !camera.held.remaining) return false
     const { room, objects } = game
     const width = canvas.clientWidth,
       height = canvas.clientHeight
     const hit = aimAtWall(room, camera, width / height, (x * 2) / width - 1, 1 - (y * 2) / height)
-    if (!hit || !sprayReach(camera, hit, objects)) {
+    return hit && sprayReach(camera, hit, objects) ? hit : null
+  }
+
+  function sample(game, x, y) {
+    const { room, objects } = game
+    const hit = target(game, x, y)
+    if (!hit) {
       lift()
       return false
     }
@@ -92,5 +98,5 @@ export function createSprayer(canvas, camera, audio, send) {
     }
     return local.length ? { ...room, paint: room.paint.concat(local), paintVersion: version } : room
   }
-  return { sample, lift, preview }
+  return { target, sample, lift, preview }
 }

@@ -30,6 +30,41 @@ async function aim(p) {
   await reloadGame(p)
 }
 
+// Reproduce the exact pickup → aim → first press path before the reload tests.
+async function firstStroke(p, observer, mobile, prefix) {
+  const turned = p.waitForRequest(
+    (r) =>
+      r.url() === base + '/api/action' && r.postDataJSON().type === 'move' && r.postDataJSON().yaw >= 2.77,
+  )
+  await p.keyboard.down('ArrowRight')
+  try {
+    await turned
+  } finally {
+    await p.keyboard.up('ArrowRight')
+  }
+  await p.waitForSelector('#view.in-range')
+  const press = async (action) => {
+    const response = p.waitForResponse(
+      (r) => r.url() === base + '/api/action' && r.request().postDataJSON().type === 'spray',
+    )
+    await action()
+    const res = await response
+    assert.ok(res.ok(), await res.text())
+    return (await res.json()).game
+  }
+  const first = await press(() => (mobile ? p.touchscreen.tap(195, 422) : p.mouse.click(550, 360)))
+  assert.ok(first.me.held.remaining < 24)
+  assert.equal(first.room.paint.length, 1)
+  assert.deepEqual((await state(observer)).game.room.paint, first.room.paint)
+  if (!mobile) {
+    const key = await press(() => p.keyboard.press('r'))
+    assert.equal(key.room.paint.length, 2)
+    const again = await press(() => p.mouse.click(550, 360))
+    assert.equal(again.room.paint.length, 3)
+  }
+  await shot(p, prefix + '-first')
+}
+
 async function emptyCan(p, mobile, room, prefix) {
   const wall = room.paint[0].wall
   const points = Array.from({ length: 32 }, (_, i) => [0.5 + i * 0.001, 0.47 + (i % 2) * 0.056])
@@ -108,12 +143,17 @@ try {
     else await p.keyboard.press('f')
     await p.waitForSelector('canvas.painting')
     assert.equal((await state(p)).game.me.held.kind, 'spray')
+    await firstStroke(p, observer, mobile, prefix)
     await aim(p)
     await aim(observer)
     await p.bringToFront()
     if (!mobile) {
+      const lockedStroke = p.waitForResponse(
+        (r) => r.url() === base + '/api/action' && r.request().postDataJSON().type === 'spray',
+      )
       await p.mouse.click(550, 360)
-      await p.waitForTimeout(250)
+      await lockedStroke
+      const initialCount = (await state(p)).game.room.paint.length
       const before = (await state(p)).game.me.yaw
       const moved = p.waitForRequest(
         (r) =>
@@ -125,14 +165,15 @@ try {
       await moved
       await p.mouse.move(550, 360)
       await p.waitForTimeout(250)
-      assert.equal((await state(p)).game.room.paint.length, 0)
+      assert.equal((await state(p)).game.room.paint.length, initialCount)
     }
     await shot(p, prefix + '-before')
+    const offset = (await state(p)).game.room.paint.length
     await drawLine(p, mobile)
     // Use the last acknowledged stroke, even on the software renderer.
     await p.waitForResponse(async (r) => {
       if (r.url() !== base + '/api/state') return false
-      const ink = (await r.json()).game.room.paint
+      const ink = (await r.json()).game.room.paint.slice(offset)
       if (!ink.length) return false
       const points = ink.flatMap((stroke) => stroke.points)
       return (
@@ -141,15 +182,16 @@ try {
       )
     })
     const room = (await state(p)).game.room
-    const points = room.paint.flatMap((s) => s.points)
-    console.log(prefix, 'points', points.length, 'batches', room.paint.length)
+    const drawing = room.paint.slice(offset)
+    const points = drawing.flatMap((s) => s.points)
+    console.log(prefix, 'points', points.length, 'batches', drawing.length)
     assert.ok(points.length >= 10)
     assert.ok(
       Math.hypot(points[0][0] - points.at(-1)[0], points[0][1] - points.at(-1)[1]) < 0.004,
       'closed stroke',
     )
     assert.ok(
-      room.paint.every(
+      drawing.every(
         (stroke, i, strokes) =>
           !i || JSON.stringify(stroke.points[0]) === JSON.stringify(strokes[i - 1].points.at(-1)),
       ),
@@ -163,10 +205,6 @@ try {
     await p.waitForFunction(() => document.getElementById('view').width !== 300)
     assert.deepEqual((await state(p)).game.room.paint, room.paint)
     await shot(p, prefix + '-reload')
-    if (!mobile) {
-      await p.mouse.click(550, 360)
-      await p.waitForTimeout(200)
-    }
     await emptyCan(p, mobile, room, prefix)
     await p.close()
     await observer.close()
