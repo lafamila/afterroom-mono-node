@@ -589,3 +589,57 @@ def mobile():
     glass.inputs['Emission Color'].default_value = glass.inputs['Base Color'].default_value
     glass.inputs['Emission Strength'].default_value = 1.1
     return obj
+
+
+def lever():
+    """Brass return lever. The lock spindle is the local Z axis."""
+    import bmesh
+
+    m = Model('lever')
+    # A stepped rose seats directly against the stationary lock plate.
+    m.disc('966230', 0, 0, -.063, .025, .006)
+    m.disc('edc37b', 0, 0, -.058, .023, .005)
+    m.disc('a8773d', 0, 0, -.033, .016, .05)
+    m.disc('e4ac54', 0, 0, -.008, .021, .009)
+    # Chamfered sections follow the grip around the return at its left end.
+    bm = bmesh.new()
+    last = None
+    for x, h, back, front in (
+        (-.2, .013, -.039, .009), (-.195, .018, -.043, .018),
+        (-.185, .021, -.043, .022), (-.172, .021, -.038, .022),
+        (-.166, .02, -.019, .022), (-.154, .02, -.015, .022),
+        (-.06, .018, -.014, .02), (-.032, .016, -.012, .019), (0, .016, -.012, .019),
+    ):
+        ring = [bm.verts.new((x, y, z)) for y, z in (
+            (-h, back+.005), (-h+.005, back), (h-.005, back), (h, back+.005),
+            (h, front-.006), (h-.006, front), (-h+.006, front), (-h, front-.006))]
+        if last is None:
+            bm.faces.new(ring[::-1])
+        else:
+            for i in range(8):
+                bm.faces.new((last[i-1], last[i], ring[i], ring[i-1]))
+        last = ring
+    bm.faces.new(last)
+    m.add(bm, 'f0bd65', (0, 0, 0), (0, 0, 0))
+    m.disc('cc8e39', 0, 0, .006, .023, .029)
+    m.disc('ffda8c', 0, 0, .0215, .0185, .003)
+    m.disc('b87b35', 0, 0, .023, .009, .002, 12)
+    m.box('694428', 0, 0, .0245, .012, .0025, .001, rot=(0, 0, .35))
+    return m.finish()
+
+
+def push_bar():
+    """Brushed steel panic bar with a rubber pressure pad and recessed end fasteners."""
+    m = Model('pushBar')
+    m.box('c1c6c1', 0, 0, -.005, .96, .082, .055, .009, steps=2)
+    m.box('293336', 0, 0, .025, .756, .054, .013, .006)
+    m.box('e6e6dc', 0, .031, .023, .913, .003, .002)
+    m.box('899395', 0, -.031, .023, .913, .003, .002)
+    for side in (-1, 1):
+        m.box('737d7d', side*.396, 0, .023, .004, .061, .002)
+        m.disc('667071', side*.44, 0, .023, .011, .003, 10)
+        m.disc('d9dbd5', side*.44, 0, .025, .0075, .002, 10)
+        m.box('495356', side*.44, 0, .0265, .011, .002, .001)
+        for i in range(3):
+            m.box('4d5959', side*(.324+.016*i), 0, .032, .004, .036, .001)
+    return m.finish()

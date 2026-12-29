@@ -7,7 +7,12 @@ async function mesh(name) {
   return JSON.parse(await readFile(new URL(`../public/models/${name}.json`, import.meta.url), 'utf8'))
 }
 
-for (const [name, spec] of Object.entries({...kinds, sprayEmpty: {height: .343}, cabinetOpen: kinds.cabinet, player: {height: 1.81}})) {
+const fixtures = {
+  lever: {bounds: [[-.2, .025], [-.025, .025], [-.066, .025]]},
+  pushBar: {bounds: [[-.48, .48], [-.041, .041], [-.0325, .0325]]},
+}
+
+for (const [name, spec] of Object.entries({...kinds, ...fixtures, sprayEmpty: {height: .343}, cabinetOpen: kinds.cabinet, player: {height: 1.81}})) {
   test(`Blender mesh ${name} is ready for WebGL`, async () => {
     const {positions: p, colors: c, indices, normals: n} = await mesh(name)
     assert.equal(p.length % 3, 0)
@@ -24,8 +29,16 @@ for (const [name, spec] of Object.entries({...kinds, sprayEmpty: {height: .343},
       const length = Math.hypot(n[i], n[i + 1], n[i + 2])
       assert.ok(Math.abs(length - 1) < .001, 'Normals must be unit vectors')
     }
-    assert.equal(min, 0)
-    assert.ok(Math.abs(max - spec.height) < .02, 'Mesh height should match the interaction volume')
+    if (spec.bounds) {
+      const bounds = [0, 1, 2].map(axis => {
+        const values = p.filter((_, i) => i % 3 === axis)
+        return [Math.min(...values), Math.max(...values)]
+      })
+      assert.deepEqual(bounds, spec.bounds)
+    } else {
+      assert.equal(min, 0)
+      assert.ok(Math.abs(max - spec.height) < .02, 'Mesh height should match the interaction volume')
+    }
 
     // A positive dot product checks the winding as well as rejecting collapsed faces.
     for (let i = 0; i < indices.length; i += 3) {
@@ -108,4 +121,35 @@ test('the mobile LCD faces the player and keeps the backlight color', async () =
   }
   assert.ok(Math.max(...x) - Math.min(...x) >= .11)
   assert.ok(Math.max(...y) - Math.min(...y) >= .06)
+})
+
+test('the lever pivots on its round mounting ring and clears the lock face', async () => {
+  const {positions: p} = await mesh('lever')
+  let ring = 0, pressedTip = 0
+  for (let i = 0; i < p.length; i += 3) {
+    const [x, y, z] = p.slice(i, i+3)
+    if (z === -.066) {
+      assert.ok(Math.abs(Math.hypot(x, y) - .025) < .00001)
+      ring++
+    }
+    if (x < -.15) {
+      assert.ok(z > -.05, 'The return must clear the keyhole while rotating')
+      pressedTip = Math.min(pressedTip, x*Math.sin(.6) + y*Math.cos(.6))
+    }
+  }
+  assert.ok(ring >= 12 && pressedTip < -.11)
+})
+
+test('both ends of the push bar seat against the door supports', async () => {
+  const {positions: p} = await mesh('pushBar')
+  for (const sign of [-1, 1]) {
+    let seated = false
+    for (let i = 0; i < p.length; i += 3) {
+      const [x, y, z] = p.slice(i, i+3)
+      if (Math.abs(x - sign*.44) > .037 || .112 + z > .087) continue
+      // The support runs from .878 to 1.082 m, including the .065 m downstroke.
+      if (1.01 + y - .065 >= .878 && 1.01 + y <= 1.082) seated = true
+    }
+    assert.ok(seated)
+  }
 })

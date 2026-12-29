@@ -32,6 +32,13 @@ for model, x, depth, angle in zip(
     model.location = (x, -depth, 0)
     model.rotation_euler.z = math.radians(angle)
 
+# Display the door hardware face up. Its animation origins are baked into the mesh.
+for part, x, z, base in ((objects.lever(), 1.775, .921, .066),
+                         (objects.push_bar(), 2.372, .921, .0325)):
+    part.location = (x, -z, base)
+    part.rotation_euler.x = -math.pi/2
+    models.append(part)
+
 # An editable contact-sheet stage for inspecting the shapes and proportions.
 studio = bpy.data.collections.new('Studio')
 scene.collection.children.link(studio)
