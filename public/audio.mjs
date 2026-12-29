@@ -3,6 +3,39 @@
 const clamp = (n, low, high) => Number.isFinite(n) ? Math.min(high, Math.max(low, n)) : 0
 const jitter = () => .89 + Math.random() * .22
 
+// A metal clapper alternates between two differently sized gongs. Bake one
+// double ring so a slow frame never skips a strike or schedules it after pickup.
+function telephoneBell(ctx) {
+  const rate = ctx.sampleRate
+  const buffer = ctx.createBuffer(1, rate * 3, rate)
+  const output = buffer.getChannelData(0)
+  for (const [side, hz] of [927, 1184].entries()) {
+    const gong = new Float32Array(Math.floor(rate * .31))
+    for (let i = 0; i < gong.length; i++) {
+      const t = i / rate, phase = 2 * Math.PI * hz * t
+      const shell = .54 * Math.sin(phase) + .18 * Math.sin(phase * 1.017)
+      const rim = .28 * Math.sin(phase * 2.31) + .14 * Math.sin(phase * 3.73)
+      const strike = .31 * (Math.random() * 2 - 1) * Math.exp(-510 * t)
+      gong[i] = Math.min(1, t * 2000) * (strike + shell * Math.exp(-20 * t) + rim * Math.exp(-42 * t))
+    }
+    for (const start of [0, .56]) {
+      for (let hit = side; hit < 8; hit += 2) {
+        const offset = Math.round((start + hit * .043) * rate)
+        const force = hit === 0 ? 1 : .86 * jitter()
+        for (let i = 0; i < gong.length; i++) output[offset + i] += gong[i] * force
+      }
+    }
+  }
+  return buffer
+}
+
+function position(source, camera) {
+  const dx = (source.x ?? 0) - camera.x, dz = (source.z ?? 0) - camera.z
+  const distance = Math.hypot(dx, dz)
+  const right = dx * Math.cos(camera.yaw ?? 0) + dz * Math.sin(camera.yaw ?? 0)
+  return {distance, pan: .87 * right / Math.max(1, distance)}
+}
+
 export class Foley {
   muted = false
   foot = 1
@@ -31,6 +64,7 @@ export class Foley {
     limiter.knee.value = 12
     limiter.ratio.value = 8
     limiter.connect(this.master).connect(ctx.destination)
+    this.direct = limiter
     this.bus = ctx.createGain()
     this.bus.connect(limiter)
     // A short, damped reflection gives impacts a hollow indoor character.
@@ -45,28 +79,44 @@ export class Foley {
     const samples = this.noise.getChannelData(0)
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
     this.beds = null
+    this.bell = this.bellBuffer = this.answered = null
     this.nextStep = this.nextTick = this.nextMix = 0
   }
 
   setMuted(muted) {
     this.muted = !!muted
+    if (muted) this.stopBell()
     if (this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : .78, this.ctx.currentTime, .008)
   }
 
   dispose() {
     if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close?.().catch(() => {})
-    this.ctx = this.master = this.bus = this.noise = this.beds = null
+    this.ctx = this.master = this.direct = this.bus = this.noise = this.beds = null
+    this.bell = this.bellBuffer = this.answered = null
+  }
+
+  stopBell() {
+    if (!this.bell) return
+    const now = this.ctx.currentTime
+    this.bell.level.setTargetAtTime(0, now, .001)
+    this.bell.source.stop(now + .006)
+    this.bell = null
   }
 
   // Narrow-band filtered noise, or a mechanical resonance with a pitch sweep.
   voice(wave, hz, pan, at, gain, duration, endHz, hold = 0) {
     const ctx = this.ctx
-    const source = wave === 'noise' ? ctx.createBufferSource() : ctx.createOscillator()
+    const source = wave === 'noise' || wave === 'bell' ? ctx.createBufferSource() : ctx.createOscillator()
     const channel = ctx.createStereoPanner()
     const envelope = ctx.createGain()
     channel.pan.value = pan
-    envelope.connect(channel).connect(this.bus)
-    if (wave === 'noise') {
+    envelope.connect(channel).connect(wave === 'bell' ? this.direct : this.bus)
+    if (wave === 'bell') {
+      source.buffer = this.bellBuffer ??= telephoneBell(ctx)
+      source.loop = true
+      source.connect(envelope)
+      source.start(at)
+    } else if (wave === 'noise') {
       source.buffer = this.noise
       source.loop = true
       const band = ctx.createBiquadFilter()
@@ -104,6 +154,10 @@ export class Foley {
 
   play(event, kind, pan = 0, volume = 1) {
     const ctx = this.ctx
+    if (event === 'answer' && this.bell) {
+      this.answered = this.bell.key
+      this.stopBell()
+    }
     volume = clamp(volume, 0, 1)
     if (!ctx || ctx.state !== 'running' || this.muted || !volume) return
     pan = clamp(pan, -1, 1)
@@ -122,7 +176,65 @@ export class Foley {
       tone(delay + .004, 680, 335, .058, .145, 'triangle')
       air(delay + .007, 1120, .074, .36)
     }
+    const coin = (delay, force) => {
+      const hz = 2780 * jitter()
+      air(delay, 4750, .029, .15 * force)
+      tone(delay, hz, hz * .989, .24, .074 * force)
+      tone(delay, hz * 1.61, hz * 1.6, .13, .045 * force)
+    }
     switch (event) {
+      case 'answer':
+        click(0, 990)
+        tone(.006, 273, 117, .12, .16, 'triangle')
+        click(.055, 2260)
+        air(.08, 2050, .29, .14)
+        break
+      case 'drawerOpen':
+      case 'drawerClose': {
+        const open = event === 'drawerOpen'
+        if (open) click(0, 1420)
+        this.voice('noise', open ? 850 : 590, pan, now + .02, .23 * volume, .27, 0, .16)
+        tone(.035, open ? 194 : 369, open ? 368 : 170, .42, .045, 'triangle')
+        click(.231, open ? 2240 : 1140)
+        tone(.234, open ? 197 : 139, 56, .24, open ? .095 : .23)
+        break
+      }
+      case 'coins':
+        coin(0, 1)
+        coin(.047, .75)
+        coin(.125, .84)
+        coin(.209, .43)
+        break
+      case 'push':
+        this.voice('noise', 226 * jitter(), pan, now, .5 * volume, .29, 0, .217)
+        this.voice('noise', 1080 * jitter(), pan, now, .15 * volume, .27, 0, .19)
+        tone(.013, 107 * jitter(), 68, .32, .087, 'triangle')
+        break
+      case 'purchase':
+        click(0, 1420)
+        click(.041, 2670)
+        coin(.086, .79)
+        tone(.089, 1710, 1695, .61, .073)
+        air(.13, 660, .27, .29)
+        break
+      case 'vote':
+        air(0, 2740, .18, .14)
+        air(.065, 508, .11, .47)
+        tone(.066, 217, 75, .14, .18)
+        click(.081, 1330)
+        break
+      case 'drawTick':
+        // A short ratchet tooth leaves space even at the fastest draw speed.
+        air(0, 3200 * jitter(), .026, .28)
+        tone(.001, 1080 * jitter(), 364, .042, .125, 'triangle')
+        break
+      case 'drawWin':
+        latch(0)
+        tone(.008, 157, 38, .71, .32)
+        air(.02, 410, .74, .55)
+        air(.04, 3760, 1.16, .31)
+        for (const t of [.058, .108, .148, .217, .311, .45, .614]) coin(t, 1 - t)
+        break
       case 'step':
         // A muffled heel, a short carpet scrape and the weight rolling forward.
         tone(0, 133 * jitter(), 46, .19, .21)
@@ -208,7 +320,14 @@ export class Foley {
 
   ambience(room, objects = [], camera) {
     const ctx = this.ctx
-    if (!ctx || ctx.state !== 'running') return
+    if (!ctx) return
+    // Check pickup and room changes before throttling the spatial mix. The
+    // server can send one last ringing snapshot after the local answer click.
+    const phone = room && camera && objects.find(obj => obj.kind === 'phone' && obj.ringing)
+    const key = phone && `${room.id}:${phone.id}`
+    if (this.answered !== key) this.answered = null
+    if (this.bell && this.bell.key !== key) this.stopBell()
+    if (ctx.state !== 'running') return
     const now = ctx.currentTime
     if (!room || !camera || this.muted) {
       if (this.beds) {
@@ -220,8 +339,15 @@ export class Foley {
       }
       return
     }
-    if (this.beds && now < this.nextMix) return
+    const ringing = phone && this.answered !== key
+    if (this.beds && now < this.nextMix && (!ringing || this.bell)) return
     this.nextMix = now + .05
+    if (ringing) {
+      const {distance, pan} = position(phone, camera)
+      this.bell ??= {key, ...this.voice('bell', 0, pan, now)}
+      this.bell.level.setTargetAtTime(.26 / (1 + .055 * distance ** 2), now, .012)
+      this.bell.pan.setTargetAtTime(pan, now, .037)
+    }
     this.beds ??= {
       hum: this.voice('sine', 120, 0, now),
       air: this.voice('noise', 490, 0, now),
@@ -245,11 +371,10 @@ export class Foley {
       }
       for (const obj of objects) {
         if (obj.kind !== kind || !obj.on) continue
-        const dx = obj.x - camera.x, dz = obj.z - camera.z
-        const d = Math.hypot(dx, dz)
-        if (d < distance) {
-          distance = d
-          pan = .87 * (dx * Math.cos(camera.yaw ?? 0) + dz * Math.sin(camera.yaw ?? 0)) / Math.max(1, d)
+        const pos = position(obj, camera)
+        if (pos.distance < distance) {
+          distance = pos.distance
+          pan = pos.pan
         }
       }
       const gain = level / (1 + .18 * distance ** 2)

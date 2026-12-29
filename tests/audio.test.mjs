@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { Foley } from '../public/audio.mjs'
 
+const actions = ['answer', 'drawerOpen', 'drawerClose', 'coins', 'push', 'purchase', 'vote', 'drawTick', 'drawWin']
+
 test('game controls are safe before a gesture or without Web Audio', () => {
   const sound = new Foley()
   sound.setMuted(true)
@@ -10,6 +12,7 @@ test('game controls are safe before a gesture or without Web Audio', () => {
   sound.play('unlock')
   sound.play('door')
   sound.play('spray', 'spray')
+  for (const event of actions) sound.play(event)
   sound.step(true)
   sound.ambience(null)
   sound.setMuted(false)
@@ -38,6 +41,28 @@ test('blocked audio does not suspend gameplay or retry on every frame', t => {
   assert.equal(requests, 1)
 })
 
+test('a ringing snapshot cannot restart an answered phone before the server acknowledges pickup', () => {
+  const sound = new Foley()
+  const param = { setTargetAtTime() {} }
+  const calls = []
+  sound.ctx = { state: 'running', currentTime: 0 }
+  sound.master = { gain: param }
+  sound.voice = wave => {
+    if (wave === 'bell') calls.push('ring')
+    return { level: param, pan: param, source: { stop() { if (wave === 'bell') calls.push('stop') } } }
+  }
+  const mix = ringing => sound.ambience({ id: 2 }, [{ id: 'phone', kind: 'phone', ringing }], { x: 0, z: 0 })
+  mix(true)
+  sound.play('answer')
+  sound.ctx.currentTime = .25
+  mix(true)
+  assert.deepEqual(calls, ['ring', 'stop'])
+  mix(false)
+  mix(true)
+  sound.setMuted(true)
+  assert.deepEqual(calls, ['ring', 'stop', 'ring', 'stop'])
+})
+
 // Uses an existing local Playwright installation. No browser dependency in production.
 const driver = process.env.PLAYWRIGHT_CORE_PATH
 if (driver) test('Chromium renders distinct impacts, spatial audio and silence', async t => {
@@ -46,29 +71,44 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
   t.after(() => browser.close())
   const page = await browser.newPage()
   const source = await readFile(new URL('../public/audio.mjs', import.meta.url), 'base64')
-  const result = await page.evaluate(async url => {
+  const result = await page.evaluate(async ({ url, actions }) => {
     const { Foley } = await import(url)
-    const render = async run => {
+    const advance = (ctx, time) => Object.defineProperty(ctx, 'currentTime', { value: time, configurable: true })
+    const render = async (run, seconds = 1) => {
       const sound = new Foley()
       // Offline contexts start suspended until startRendering. Allow scheduling
       // the same voices that would be scheduled after the player's gesture.
-      const ctx = new OfflineAudioContext(2, 44100, 44100)
+      const ctx = new OfflineAudioContext(2, 44100 * seconds, 44100)
       Object.defineProperty(ctx, 'state', { value: 'running' })
-      sound.init(ctx)
-      run(sound)
+      // Reset noise, sample offsets and pitch variation for every scenario so
+      // stereo, movement and timeline comparisons use the same source sound.
+      let seed = 0x41667472
+      const random = Math.random
+      Math.random = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+        return seed / 2 ** 32
+      }
+      try {
+        sound.init(ctx)
+        run(sound)
+      } finally {
+        Math.random = random
+      }
       const buffer = await ctx.startRendering()
       return [0, 1].map(channel => {
         const data = buffer.getChannelData(channel)
         let peak = 0, energy = 0
         const bands = [0, 0, 0, 0]
+        const tenths = Array(seconds * 10).fill(0)
         for (let i = 0; i < data.length; i++) {
           const value = data[i]
           peak = Math.max(peak, Math.abs(value))
           energy += value * value
           const time = i / buffer.sampleRate
           bands[time < .04 ? 0 : time < .076 ? 1 : time < .23 ? 2 : 3] += value * value
+          tenths[Math.floor(time * 10)] += value * value
         }
-        return { peak, energy, bands }
+        return { peak, energy, bands, tenths }
       })
     }
     const shots = {}
@@ -76,12 +116,19 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       ['pickup', 'notebook'], ['drop', 'clock'], ['toggleOn', 'radio'],
       ['toggleOff', 'fridge'], ['write', 'board'], ['chat'], ['invite'], ['win'], ['timeout'],
     ]) shots[event] = await render(s => s.play(event, kind))
+    for (const event of actions) shots[event] = await render(s => s.play(event))
+    shots.draw = await render(s => {
+      for (const time of [0, .27, .47, .62, .72, .79, .84, .88]) {
+        advance(s.ctx, time)
+        s.play('drawTick')
+      }
+    })
     shots.unlock = await render(s => s.play('unlock', 'door', .68))
     shots.door = await render(s => s.play('door', 'door', -.68))
     shots.spray = await render(s => s.play('spray', 'spray'))
     shots.stroke = await render(s => {
       for (const time of [0, .125, .25, .375]) {
-        Object.defineProperty(s.ctx, 'currentTime', { value: time, configurable: true })
+        advance(s.ctx, time)
         s.play('spray', 'spray')
       }
     })
@@ -99,6 +146,35 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       s.ambience({ past }, [], { x: 0, z: 0, yaw: 0 })
     })
     const presentHum = await hum(false), pastHum = await hum(true)
+    const bells = {}
+    for (const action of ['ring', 'off', 'leave', 'change', 'mute', 'answer', 'again']) {
+      bells[action] = await render(s => {
+        const camera = { x: 0, z: 0, yaw: 0 }
+        const phone = { id: 'p1', x: 1, z: 0, kind: 'phone', ringing: true }
+        const mix = () => s.ambience({ id: 1 }, [phone], camera)
+        mix()
+        if (action === 'ring') return
+        // Pickup can happen between spatial mix updates (50 ms).
+        advance(s.ctx, .027)
+        if (action === 'leave') s.ambience(null)
+        if (action === 'change') s.ambience({ id: 2 }, [], camera)
+        if (action === 'off') { phone.ringing = false; mix() }
+        if (action === 'mute') s.setMuted(true)
+        if (action === 'answer' || action === 'again') {
+          s.play('answer')
+          advance(s.ctx, .11)
+          mix() // Late server snapshot must not restart the bell.
+        }
+        if (s.bell) throw new Error('Bell still active after ' + action)
+        if (action === 'again') {
+          phone.ringing = false
+          mix()
+          advance(s.ctx, .31)
+          phone.ringing = true
+          mix()
+        }
+      }, action === 'ring' ? 4 : 1)
+    }
     const quiet = await render(s => {
       room(s, 0)
       s.ambience(null)
@@ -108,26 +184,40 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       s.play('unlock')
       s.play('door')
       s.play('spray', 'spray')
+      for (const event of actions) s.play(event)
     })
-    return { shots, left, right, held, empty, quiet, presentHum, pastHum }
-  }, 'data:text/javascript;base64,' + source)
+    return { shots, left, right, held, empty, quiet, presentHum, pastHum, bells }
+  }, { url: 'data:text/javascript;base64,' + source, actions })
   for (const [name, channels] of Object.entries(result.shots)) {
     for (const { peak, energy } of channels) {
       assert.ok(peak > .005 && peak < 1 && energy > .01, name)
     }
   }
-  const [first, gap, bolt, tail] = result.shots.unlock[1].bands
+  // Biquad filters can leave tiny residuals beyond 230 ms. Require that
+  // interval to contain less than -120 dB of the shot's total energy.
+  const faded = ({ bands, energy }) => bands[3] < energy * 1e-12
+  const [first, gap, bolt] = result.shots.unlock[1].bands
   assert.ok(first > .01 && bolt > .01 && Math.min(first, bolt) > gap * 5)
-  assert.equal(tail, 0, 'unlock stops after the two impacts')
+  assert.ok(faded(result.shots.unlock[1]), 'unlock stops after the two impacts')
   assert.ok(result.shots.door[0].bands[0] > .01 && result.shots.door[0].bands[3] > .01,
     'traversal has both a latch and an opening sound')
   assert.ok(result.shots.unlock[1].energy > result.shots.unlock[0].energy * 3)
   assert.ok(result.shots.door[0].energy > result.shots.door[1].energy * 3)
-  const spray = result.shots.spray[0].bands
-  assert.ok(spray.slice(0, 3).every(value => value > .01) && spray[3] === 0,
-    'a single spray hisses through one stroke and quickly fades')
+  const spray = result.shots.spray[0]
+  assert.ok(spray.bands.slice(0, 3).every(value => value > .01), 'single spray lasts one stroke')
+  assert.ok(faded(spray), 'single spray fades by 230 ms')
   assert.ok(result.shots.stroke[0].bands[3] > .01, 'continued drawing sustains the hiss')
   assert.deepEqual(result.pastHum, result.presentHum, 'ambient sound does not reveal the era')
+  assert.ok(faded(result.shots.drawTick[0]) && result.shots.drawWin[0].bands[3] > .01)
+  assert.ok(result.shots.draw[0].tenths[8] > .01 && result.shots.push[0].tenths[2] > .01)
+  const ring = result.bells.ring[1].tenths
+  assert.ok(ring[1] > ring[4] * 4 && ring[7] > ring[4] * 4, 'two rings with a short gap')
+  assert.ok(ring[31] > ring[20] * 4, 'bell repeats after a pause')
+  assert.ok(ring[1] > result.bells.ring[0].tenths[1] * 3, 'bell pans toward the phone')
+  for (const action of ['off', 'leave', 'change', 'mute', 'answer']) {
+    assert.ok(result.bells[action][1].tenths[7] < ring[7] / 4, 'second ring cancelled by ' + action)
+  }
+  assert.ok(result.bells.again[1].tenths[5] > ring[4] * 4, 'new call can ring after pickup')
   assert.ok(result.shots.run[0].energy > result.shots.walk[0].energy)
   assert.ok(result.right[1].energy > result.right[0].energy * 1.3)
   assert.ok(result.left[0].energy > result.left[1].energy * 1.3)
