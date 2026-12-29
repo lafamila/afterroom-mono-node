@@ -24,7 +24,10 @@
 | 환경 변수 | .env.example 참조. 브라우저에 비밀값 및 토큰 전송 금지 |
 
 ## 검토
-public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성. npm run lint, npm test, npm run test:browser, npm run test:auth 순으로 검증. 루트 계획은 ../.idea/completed/AFTERROOM.md. 소스 직접 실행으로 빌드 산출물 없음.
+public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성. npm run lint, npm test, npm run test:browser, npm run test:spray, npm run test:progression, npm run test:auth 순으로 검증. 루트 계획은 ../.idea/completed/AFTERROOM.md. 소스 직접 실행으로 빌드 산출물 없음.
 
 ## Build Artifact Retention
 [.build-artifacts.json](.build-artifacts.json) 기준. Node는 소스 그대로 실행하며 별도 번들은 없다. Blender 모델 원본, 편집 스크립트와 웹 메시를 함께 유지한다. 플랫폼별 최신 검증 빌드만 보존하는 루트 원칙 25를 따른다.
+
+## 게임 저장
+방·소품·세션은 단일 Node 프로세스가 관리한다. 코인, 보유 수량, 투표와 지급 내역은 서버 전용 DATA_DIR의 SQLite에 기록한다. 재시작 복구 시 같은 경기를 두 번 정산하지 않는다. 운영 컨테이너는 /app/.data에 영구 볼륨을 붙인다. 게스트 쿠키와 OhAuth 지갑은 별도 보관한다. 튜토리얼에는 정산·소모 경로가 없다.
