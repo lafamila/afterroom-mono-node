@@ -1,0 +1,42 @@
+export const kinds = {
+  lamp: {name:'스탠드', radius:.29, height:1.74, switchable:true},
+  fridge: {name:'냉장고', radius:.55, height:1.96, switchable:true},
+  radio: {name:'라디오', radius:.3, height:.4, switchable:true, portable:true},
+  notebook: {name:'수첩', radius:.24, height:.05, writable:true, portable:true},
+  board: {name:'칠판', radius:1, height:1.95, writable:true},
+  clock: {name:'자명종', radius:.18, height:.36, portable:true, switchable:true},
+  chair: {name:'의자', radius:.39, height:.9, portable:true},
+  cabinet: {name:'서류함', radius:.55, height:1.4, writable:true}
+}
+export const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)
+export const number = id => String(id+1).padStart(2,'0')
+export const clamp = (x,min,max) => Math.max(min,Math.min(max,x))
+export const speed = run => run ? 5.4 : 2.85
+
+export function fits(room, objects, point, radius=.25) {
+  for (const dx of [-radius,radius]) for (const dz of [-radius,radius]) {
+    if (!room.rects.some(r=>Math.abs(point.x+dx-r.x)<=r.w/2 && Math.abs(point.z+dz-r.z)<=r.d/2)) return false
+  }
+  return objects.every(o=>distance(point,o)>=radius+kinds[o.kind].radius)
+}
+
+export function walk(room, objects, p, dx, dz) {
+  // A past delivery can materialize inside a present-day player.
+  const clear = point => fits(room,[],point) && objects.every(o=>
+    distance(point,o)>=Math.min(.25+kinds[o.kind].radius,distance(p,o)))
+  const steps = Math.ceil(Math.hypot(dx,dz)/.15)
+  for (let i=0;i<steps;i++) {
+    if (clear({x:p.x+dx/steps,z:p.z})) p.x+=dx/steps
+    if (clear({x:p.x,z:p.z+dz/steps})) p.z+=dz/steps
+  }
+}
+
+// Interaction and server range check share the same wall sampling.
+export function reachable(room,p,target) {
+  const range = target.kind ? 1.7+kinds[target.kind].radius : 1.65
+  if (distance(p,target)>range) return false
+  for (let i=1;i<10;i++) {
+    if (!fits(room,[],{x:p.x+(target.x-p.x)*i/10,z:p.z+(target.z-p.z)*i/10},0)) return false
+  }
+  return true
+}
