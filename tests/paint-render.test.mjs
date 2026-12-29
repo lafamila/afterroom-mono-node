@@ -56,6 +56,7 @@ test('visible doors, frames and lights reject paint, including after a reveal', 
   const hit = wallHit(stage, eye, direction)
   const mural = { wall: hit.wall, points: [[hit.u, hit.v]] }
   const initial = buildPaint({ ...stage, paint: [mural] })
+  assert.ok(initial.indices.length)
   for (const locked of [true, false]) {
     stage.doors = [{ x: 0, z: -4, yaw: 0, locked }]
     assert.equal(wallHit(stage, eye, direction), null)
@@ -63,8 +64,15 @@ test('visible doors, frames and lights reject paint, including after a reveal', 
     assert.equal(wallPoint(stage, hit.wall, 0.559, hit.v), null)
     assert.equal(wallPoint(stage, hit.wall, 0.5, 2.43 / wallHeight(room)), null)
     assert.ok(wallPoint(stage, hit.wall, 0.63, hit.v))
-    assert.deepEqual(buildPaint({ ...stage, paint: [mural] }), initial)
+    const painted = buildPaint({ ...stage, paint: [mural] })
+    if (locked) assert.deepEqual(painted, initial)
+    else assert.equal(painted.indices.length, 0, 'old wall paint must not float in an open doorway')
   }
+  const across = { wall: hit.wall, points: [[.35, .5], [.65, .5]] }
+  const { vertices } = buildPaint({ ...stage, paint: [across] })
+  const xs = vertices.filter((_, i) => i % 12 === 0)
+  assert.ok(xs.some(x => x < -1) && xs.some(x => x > 1), 'paint remains on both sides of a reveal')
+  assert.ok(xs.every(x => Math.abs(x) > .5))
 })
 
 test('aiming inverts the WebGL projection for portrait and landscape views', () => {

@@ -67,12 +67,15 @@ const themes = [
   [0xdcece2, 0xb9d4c2, 0xd6e5df, 0x385754, 0xe1fff0, Tiles.stripe, Tiles.vinyl],
 ]
 
+const brass = rgb(0xc9ae6a), steel = rgb(0xa9aaa0)
+const recess = .5
+
 function makeDoor(mesh, effects, door, room, lights) {
   const { style, w, h } = doorShape(room, door)
   const { x, z, yaw } = door
-  const { box, face, point } = frame(mesh, x, z, yaw)
+  const { box, face, point, flat } = frame(mesh, x, z, yaw)
   const halo = frame(effects, x, z, yaw)
-  const plate = rgb(0x24251c), brass = rgb(0xc9ae6a), steel = rgb(0xa9aaa0)
+  const plate = rgb(0x24251c)
   const [body, trim, signal] = [
     [0xaf3020, 0x58271b, 0xff3913],
     [0x547373, 0x253d3e, 0x57d4c1],
@@ -81,45 +84,57 @@ function makeDoor(mesh, effects, door, room, lights) {
     [0x347c67, 0x264b3e, 0x85ffd5],
   ][style].map(rgb)
   const wooden = style === 2
-  const seam = style === 0 || style === 4 ? .042 : .017
-  // The recess is slightly deeper than the leaf. A strip of otherworldly
-  // light on the jamb continues onto the carpet at a grazing angle.
-  box(0, h / 2, .04, w + .025, h, .08, plate)
   box(0, h + .052, .078, w + .19, .107, .155, trim, Tiles.metal)
   for (const side of [-1, 1]) {
-    box(side * (w / 2 + .047), h / 2, .082, .092, h, .153, trim, Tiles.metal)
+    box(side * (w / 2 + .046), h / 2, .082, .092, h, .153, trim, Tiles.metal)
     box(side * (w / 2 + .069), h / 2, .161, .012, h, .009, scale(trim, 1.35))
   }
-  if (!door.locked) {
-    face(w / 2 - seam / 2, h / 2, .083, seam, h - .02, signal, lit)
-    face(0, .018, .084, w, .031, signal.map(c => .45 + c * .55), lit)
-    halo.face(w / 2 - seam / 2, h / 2, .133, .38, h + .2, scale(signal, .35), glow)
-    halo.flat(0, .008, .91, 2.3 * w, 1.66, signal, spill)
-    halo.flat(w / 2 - .11, .008, 1.18, 1.08, 2.22, scale(signal, .77), beam)
+  if (door.locked) {
+    box(0, h / 2, .037, w + .025, h, .074, plate)
+  } else {
+    // The floor continues to an opaque light well, sealed even at grazing angles.
+    const core = signal.map(c => .23 + c * 1.1)
+    face(0, h / 2, -recess, w, h, core, lit)
+    for (const side of [-1, 1]) {
+      const [sx, , sz] = point(side * w / 2, 0, -recess / 2)
+      const jamb = frame(mesh, sx, sz, yaw + side * Math.PI / 2)
+      jamb.face(0, h / 2, 0, recess + .02, h, signal, lit)
+    }
+    flat(0, h, -recess / 2, w, recess + .02, signal, lit)
+    halo.face(w / 2 - .04, h / 2, .17, .49, h + .45, scale(signal, .46), glow)
+    halo.flat(0, .008, .6, 2.3 * w, 2.2, scale(signal, .83), spill)
+    halo.flat(w / 2 - .23, .008, 1.68, 1.65, 4.2, scale(signal, 1.23), beam)
   }
-  box(-seam / 2, h / 2 + .01, .1, w - seam - .022, h - .046, .046, body, wooden ? Tiles.wood : Tiles.metal)
+
+  // Swing away from the player around the left hinge. The door and all its
+  // fittings share a frame, so even the widest leaf clears the camera.
+  const swing = door.locked ? 0 : -.38
+  const [cx, , cz] = point((Math.cos(swing) - 1) * w / 2, 0, .1 + Math.sin(swing) * w / 2)
+  const leaf = frame(mesh, cx, cz, yaw + swing)
+  leaf.box(0, h / 2 + .01, 0, w - .022, h - .046, .046, body, wooden ? Tiles.wood : Tiles.metal)
+  if (!door.locked) leaf.face(0, .017, .015, w - .022, .034, signal.map(c => .33 + c * .9), lit)
   for (const y of [.25, 1.09, h - .24]) box(-w / 2 + .011, y, .145, .032, .125, .042, brass)
   if (wooden) {
     for (const [y, height] of [[.58, .66], [1.58, .87]]) {
       for (const side of [-1, 1]) {
-        box(side * .372 - .014, y, .135, .037, height, .03, trim, Tiles.wood)
-        box(-.014, y + side * height / 2, .135, .782, .037, .03, trim, Tiles.wood)
+        leaf.box(side * .372, y, .035, .037, height, .03, trim, Tiles.wood)
+        leaf.box(0, y + side * height / 2, .035, .782, .037, .03, trim, Tiles.wood)
       }
     }
   } else if (style === 1) {
-    box(-.024, .41, .134, .68, .32, .027, plate)
-    for (let i = 0; i < 8; i++) box(-.024, .275 + i * .039, .152, .646, .023, .027, body)
-  } else if (style === 3 || style === 4) {
-    box(-.01, 1.72, .137, .77, .49, .033, trim)
-    face(-.01, 1.72, .155, .69, .408, scale(signal, 1.38), Tiles.glass)
-    box(-.01, .99, .165, .99, .081, .082, steel)
-    box(-.01, .19, .136, .98, .24, .019, steel, Tiles.metal)
+    leaf.box(0, .41, .034, .68, .32, .027, plate)
+    for (let i = 0; i < 8; i++) leaf.box(0, .275 + i * .039, .052, .646, .023, .027, body)
   }
-  if (style < 3) {
-    box(.354, 1, .137, .087, .223, .029, trim)
-    box(.354, 1.04, .178, .05, .05, .091, brass)
-    box(.277, 1.04, .226, .184, .045, .043, brass)
-    box(.354, .934, .157, .015, .034, .019, plate)
+  const bar = style >= 3
+  const latch = w / 2 - .115
+  if (bar) {
+    leaf.box(0, 1.72, .037, .77, .49, .033, trim)
+    leaf.face(0, 1.72, .055, .69, .408, scale(signal, 1.38), Tiles.glass)
+    leaf.box(0, .19, .036, .98, .24, .019, steel, Tiles.metal)
+    for (const side of [-1, 1]) leaf.box(side * .44, .98, .053, .074, .204, .068, trim)
+  } else {
+    leaf.box(latch, 1, .037, .087, .223, .029, trim)
+    leaf.box(latch, .934, .057, .015, .034, .019, plate)
   }
   const lampY = h + .252
   box(0, lampY, .085, .38, .15, .16, plate)
@@ -127,12 +142,31 @@ function makeDoor(mesh, effects, door, room, lights) {
   face(0, lampY, .196, .266, .075, signal.map(c => .58 + c * .42), lit)
   halo.face(0, lampY, .206, 1.25, .82, scale(signal, .5), glow)
   lights.push([...point(.02, lampY, .38), .52, ...signal])
+  const [hx, hy, hz] = bar ? leaf.point(0, 1.01, .112) : leaf.point(latch, 1.04, .117)
+  return { id: door.id, locked: door.locked, bar, x: hx, y: hy, z: hz, yaw: yaw + swing }
 }
 
 export function roomGeometryKey(room) {
   let key = room.seed + ':' + room.id + ':' + room.goal
   for (const door of room.doors) key += ':' + door.id + (door.locked ? '!' : '')
   return key
+}
+
+// Wall surfaces and spray share the same opening, including a door that
+// appears after the player has already drawn across its location.
+function wallPanels(room, edge) {
+  const { x, z, yaw, length } = edge
+  const height = wallHeight(room), c = Math.cos(yaw), s = Math.sin(yaw)
+  for (const door of room.doors) {
+    if (door.locked || door.yaw !== yaw) continue
+    const dx = door.x - x, dz = door.z - z
+    if (Math.abs(dx * s - dz * c) > .001) continue
+    const { w, h } = doorShape(room, door)
+    const center = length / 2 + dx * c + dz * s
+    const left = Math.max(0, center - w / 2), right = Math.min(length, center + w / 2)
+    if (left < right) return [[0, left, 0, height], [left, right, h, height], [right, length, 0, height]]
+  }
+  return [[0, length, 0, height]]
 }
 
 export function buildRoom(room) {
@@ -155,13 +189,19 @@ export function buildRoom(room) {
     }
     return 1 - .43 * Math.exp(-distance * 4.7)
   }
+  function tile(x, z, w, d, y, n, color, material, size) {
+    mesh.face([x, y, z], scale(X, w), scale(Z, -d), n, rgb(color), material, [w / size, d / size],
+      [(x - w / 2) / size, (z - d / 2) / size], floorOcclusion)
+  }
   for (const { x, z, w, d } of cells) {
-    const u = scale(X, w), v = scale(Z, -d)
-    const tile = (y, n, color, material, size) =>
-      mesh.face([x, y, z], u, v, n, rgb(color), material, [w / size, d / size],
-        [(x - w / 2) / size, (z - d / 2) / size], floorOcclusion)
-    tile(0, UP, carpet, flooring, 1.8)
-    tile(height, [0, -1, 0], ceiling, Tiles.ceiling, 1.2)
+    tile(x, z, w, d, 0, UP, carpet, flooring, 1.8)
+    tile(x, z, w, d, height, [0, -1, 0], ceiling, Tiles.ceiling, 1.2)
+  }
+  for (const door of room.doors) {
+    if (door.locked) continue
+    const { w } = doorShape(room, door)
+    const x = door.x + Math.sin(door.yaw) * recess / 2, z = door.z - Math.cos(door.yaw) * recess / 2
+    tile(x, z, door.yaw ? recess : w, door.yaw ? w : recess, 0, UP, carpet, flooring, 1.8)
   }
   for (const edge of edges) {
     const { x, z, yaw, length } = edge
@@ -179,15 +219,20 @@ export function buildRoom(room) {
       }
       return fade * (1 - .32 * Math.exp(-nearest * 3.6))
     }
-    face(0, height / 2, 0, length, height, rgb(wall), paper, [length / 1.82, height / 1.82],
-      [(along - length / 2) / 1.82, 0], occlusion)
-    box(0, .069, .017, length, .138, .034, rgb(border), Tiles.metal)
-    box(0, .139, .021, length, .014, .047, rgb(0x988668))
-    box(0, height - .025, .015, length, .046, .039, rgb(border))
-    if (theme === 1 || theme === 3) {
-      face(0, .516, .003, length, 1.028, rgb(theme === 1 ? 0x869b82 : 0x6e8383), Tiles.metal)
-      box(0, 1.03, .02, length, .055, .048, rgb(border))
+    for (const [left, right, bottom] of wallPanels(room, edge)) {
+      const width = right - left, center = (left + right - length) / 2
+      if (width <= 0) continue
+      face(center, (height + bottom) / 2, 0, width, height - bottom, rgb(wall), paper,
+        [width / 1.82, (height - bottom) / 1.82], [(along + left - length / 2) / 1.82, 0], occlusion)
+      if (bottom > 0) continue
+      box(center, .069, .017, width, .138, .034, rgb(border), Tiles.metal)
+      box(center, .139, .021, width, .014, .047, rgb(0x988668))
+      if (theme === 1 || theme === 3) {
+        face(center, .516, .003, width, 1.028, rgb(theme === 1 ? 0x869b82 : 0x6e8383), Tiles.metal)
+        box(center, 1.03, .02, width, .055, .048, rgb(border))
+      }
     }
+    box(0, height - .025, .015, length, .046, .039, rgb(border))
     const free = (u, clearance) => room.doors.every(door =>
       Math.hypot(door.x - x - Math.cos(yaw) * u, door.z - z - Math.sin(yaw) * u) > clearance)
     if (length > 2.4 && free(-.63, 1.1)) {
@@ -216,8 +261,8 @@ export function buildRoom(room) {
       lights.push([x, height - .13, z, .92 + random() * .24, ...rgb(tint)])
     }
   }
-  for (const door of room.doors) makeDoor(mesh, effects, door, room, lights)
-  return { mesh, effects, lights }
+  const handles = room.doors.map(door => makeDoor(mesh, effects, door, room, lights))
+  return { mesh, effects, lights, handles }
 }
 
 // Each non-overlapping floor cell gets a clip rectangle in the same room-wide
@@ -231,6 +276,7 @@ function floorBounds(room) {
 
 export function buildPaint(room) {
   const mesh = new Mesh(), edges = walls(room)
+  const panels = edges.map(edge => wallPanels(room, edge))
   const radius = .073
   let floorCells
   for (const { wall, points } of room.paint) {
@@ -240,7 +286,7 @@ export function buildPaint(room) {
     const length = floor ? room.w : edge.length
     const height = floor ? room.d : wallHeight(room)
     const normal = floor ? UP : [-edge.s, 0, edge.c]
-    const bounds = floor ? (floorCells ??= floorBounds(room)) : [[0, length, 0, height]]
+    const bounds = floor ? (floorCells ??= floorBounds(room)) : panels[wall]
     let [u, v] = points[0]
     for (let i = points.length === 1 ? 0 : 1; i < points.length; i++) {
       const [nextU, nextV] = points[i]

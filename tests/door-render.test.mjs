@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { buildRoom, Material, roomGeometryKey } from '../public/graphics/architecture.mjs'
 import { TextLayer } from '../public/graphics/surfaces.mjs'
+import { doorShape } from '../public/walls.mjs'
+import { handlePress } from '../public/scene.mjs'
 
 const front = { id: '3-0', x: 0, z: -5, yaw: 0 }
 const right = { id: '3-1', x: 5, z: 0, yaw: Math.PI / 2 }
@@ -42,6 +44,43 @@ test('only unlocked doors emit under-door and side light, across all five styles
     assert.deepEqual(locked.lights, unlocked.lights)
     assert.equal(vertices(unlocked.mesh, (layer) => layer >= TextLayer.board).length, 0)
   }
+})
+
+test('the handle follows the leaf into a fully lit recess on every wall', () => {
+  const left = { ...right, id: '3-2', x: -5, yaw: -Math.PI / 2 }
+  for (const door of [front, right, left]) {
+    const c = Math.cos(door.yaw), s = Math.sin(door.yaw)
+    const depth = (x, z) => (z - door.z) * c - (x - door.x) * s
+    for (let i = 0; i < 5; i++) {
+      const base = { ...room([door]), seed: i, goal: i === 4 }
+      const { w, h, style } = doorShape(base, door)
+      const shut = buildRoom({ ...base, doors: [{ ...door, locked: true }] }).handles[0]
+      const { mesh, handles: [ajar] } = buildRoom(base)
+      assert.equal(shut.bar, style >= 3)
+      assert.equal(shut.id, door.id)
+      assert.equal(shut.yaw, door.yaw)
+      assert.ok(ajar.yaw < door.yaw)
+      assert.ok(depth(ajar.x, ajar.z) < depth(shut.x, shut.z) - .15)
+      const light = vertices(mesh, (layer, x, y, z) => layer === Material.lit && depth(x, z) < -.4)
+      for (const side of [-1, 1]) for (const end of [0, h]) {
+        assert.ok(light.some(([x, y, z]) => Math.abs(y - end) < 1e-6 &&
+          ((x - door.x) * c + (z - door.z) * s) * side >= w / 2 - 1e-6),
+        'opaque light fills all four corners behind the leaf')
+      }
+    }
+  }
+})
+
+test('a blocked lever hits the stop, rattles, then springs back to rest', () => {
+  assert.equal(handlePress(-.01), 0)
+  assert.equal(handlePress(0), 0)
+  assert.ok(handlePress(.05) > 0 && handlePress(.05) < 1)
+  assert.equal(handlePress(.1), 1)
+  assert.ok(handlePress(.17) > .7 && handlePress(.17) < 1)
+  assert.ok(handlePress(.34) < handlePress(.3))
+  assert.ok(Math.abs(handlePress(.38)) < .001)
+  assert.equal(handlePress(.46), 0)
+  assert.equal(handlePress(3), 0)
 })
 
 test('revealing another door preserves the style of a visible side door and the ceiling illumination', () => {

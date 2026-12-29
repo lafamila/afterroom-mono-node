@@ -16,6 +16,7 @@ uniform vec3 eye;
 uniform mat3 view;
 uniform vec2 lens;
 uniform vec4 pose;
+uniform float roll;
 uniform vec4 state; // scale, carry mode (-1: stowed note), active lamp/phone, stride
 uniform int count;
 uniform vec4 lamps[${lightCapacity}];
@@ -48,6 +49,11 @@ void main() {
   float c = cos(pose.w), s = sin(pose.w);
   mat3 rotation = mat3(c,0,-s, 0,1,0, s,0,c);
   vec3 n = normal;
+  if (roll != 0.) {
+    mat2 turn = mat2(cos(roll), sin(roll), -sin(roll), cos(roll));
+    local.xy = turn * local.xy;
+    n.xy = turn * n.xy;
+  }
   if (state.y < -.5) {
     mat2 lean = mat2(.36236, .93204, -.93204, .36236);
     local.yz = lean * local.yz;
@@ -178,7 +184,7 @@ export function program(gl) {
   if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result))
   gl.useProgram(result)
   const locations = {}
-  for (const key of ['eye', 'view', 'lens', 'pose', 'state', 'count', 'lamps', 'hues', 'time', 'tiles', 'textAtlas', 'resolution']) {
+  for (const key of ['eye', 'view', 'lens', 'pose', 'roll', 'state', 'count', 'lamps', 'hues', 'time', 'tiles', 'textAtlas', 'resolution']) {
     locations[key] = gl.getUniformLocation(result, key)
   }
   gl.uniform1i(locations.tiles, 0)

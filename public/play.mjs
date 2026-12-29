@@ -534,7 +534,10 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       } else if (!kind?.portable || camera.held) return
     }
     if ((code === 'KeyE' || code === 'KeyR') && !useLabel(item)) return
-    if (item.locked) return
+    if (item.locked) {
+      if (scene.tryLockedDoor(item.id)) audio.play('locked')
+      return
+    }
     if (item.kind === 'mobile' && (code === 'KeyR' || code === 'KeyE')) return useMobile(item)
     if (kind?.writable && code !== 'KeyF' && code !== 'KeyQ') {
       clear()

@@ -37,13 +37,24 @@ function flat(w, d, layer) {
 const drawerSizes = { mobile: 1.1, chalk: 1.2, radio: .94, clock: 1, notebook: 1.16, spray: .9 }
 const carrySizes = { mobile: 1, chalk: .9, radio: .62, clock: .8, notebook: .93, chair: .38, spray: .85 }
 
+const attemptDuration = .46
+export function handlePress(elapsed) {
+  // Match the bolt, rattle and spring contacts in Foley's locked sound.
+  if (elapsed <= 0 || elapsed >= attemptDuration) return 0
+  if (elapsed <= .1) return Math.sin(elapsed * 5 * Math.PI)
+  if (elapsed < .3) return 1 - .12 * Math.sin((elapsed - .1) * 15 * Math.PI) ** 2
+  if (elapsed < .38) return Math.cos((elapsed - .3) / .08 * Math.PI / 2)
+  return -.06 * Math.sin((elapsed - .38) / .08 * Math.PI)
+}
+
 export async function createScene(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })
   if (!gl) throw new Error('WebGL 2를 사용할 수 없습니다. 브라우저의 그래픽 가속을 확인하세요.')
   const shader = program(gl)
   const u = shader.locations
   const meshes = {}
-  const load = Promise.all([...Object.keys(kinds), 'player', 'cabinetOpen', 'sprayEmpty'].map(async kind => {
+  const models = [...Object.keys(kinds), 'player', 'cabinetOpen', 'sprayEmpty', 'lever', 'pushBar']
+  const load = Promise.all(models.map(async kind => {
     meshes[kind] = upload(gl, await loadModel(kind))
   }))
   const surfaces = createSurfaces(gl)
@@ -63,7 +74,14 @@ export async function createScene(canvas) {
   gl.clearColor(.12, .11, .07, 1)
   const lamps = new Float32Array(lightCapacity * 4), hues = new Float32Array(lightCapacity * 3)
   const motion = new Map()
-  let current, shell, effects, lights, paint, paintKey
+  let current, shell, effects, lights, paint, paintKey, handles = []
+
+  function tryLockedDoor(id, at = performance.now() / 1000) {
+    const handle = handles.find(h => h.id === id)
+    if (!handle?.locked || at - (handle.pressedAt ?? -Infinity) < attemptDuration) return false
+    handle.pressedAt = at
+    return true
+  }
 
   function pose(x = 0, y = 0, z = 0, yaw = 0, size = 1, carryMode = 0, on = false, stride = 0) {
     gl.uniform4f(u.pose, x, y, z, yaw)
@@ -112,6 +130,7 @@ export async function createScene(canvas) {
       shell = upload(gl, built.mesh)
       effects = upload(gl, built.effects)
       lights = built.lights
+      handles = built.handles
       motion.clear()
       current = key
     }
@@ -156,6 +175,17 @@ export async function createScene(canvas) {
 
     pose()
     shell.draw()
+    for (const { x, y, z, yaw, bar, pressedAt = -Infinity } of handles) {
+      const press = handlePress(timeSeconds - pressedAt)
+      pose(x, y - (bar ? .065 * press : 0), z, -yaw)
+      if (bar) meshes.pushBar.draw()
+      else {
+        if (press) gl.uniform1f(u.roll, press * .6)
+        meshes.lever.draw()
+        if (press) gl.uniform1f(u.roll, 0)
+      }
+    }
+    pose()
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
     gl.depthMask(false)
@@ -236,6 +266,7 @@ export async function createScene(canvas) {
 
   return {
     draw,
+    tryLockedDoor,
     dispose() {
       shell?.dispose()
       effects?.dispose()
