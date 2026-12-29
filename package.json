@@ -16,6 +16,7 @@
     "dev:social": "node scripts/test-workspace-auth.mjs --play",
     "onboarding": "node --env-file-if-exists=.env scripts/auth-onboarding.mjs",
     "typecheck": "tsc -p tsconfig.json",
-    "test:spray": "node scripts/test-spray-browser.mjs"
+    "test:spray": "node scripts/test-spray-browser.mjs",
+    "test:progression": "node scripts/test-progression-browser.mjs"
   }
 }

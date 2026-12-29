@@ -6,7 +6,7 @@ await new Promise((resolve, reject) => server.on('error', reject).listen(0, '127
 const base = 'http://127.0.0.1:' + server.address().port
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 const errors = []
-const state = (p) => p.evaluate(() => fetch('/api/state').then((r) => r.json()))
+import { state, walkTo, act } from './browser-walk.mjs'
 async function page(width, height) {
   const p = await browser.newPage({ viewport: { width, height }, hasTouch: width < 500 })
   p.on('pageerror', (e) => errors.push(e.message))
@@ -24,6 +24,19 @@ async function shot(p, file) {
     await p.screenshot({ path: process.env.SHOT_DIR + '/' + file + '.png', fullPage: true })
 }
 async function cross(p) {
+  const current = (await state(p)).game
+  if (current.room.id !== 0) {
+    const d = current.room.doors.find((d) => d.yaw === 0)
+    if (Math.abs(current.me.x) > 1) await walkTo(p, 0, 0)
+    await walkTo(p, 0, d.z + 1)
+    const next = await act(p, 'door', { id: d.id })
+    assert.ok(
+      next.game.room.doors.some(
+        (door) => Math.hypot(door.x - next.game.me.x, door.z - next.game.me.z) <= 1.6,
+      ),
+    )
+    return
+  }
   await p.keyboard.down('Shift')
   await p.keyboard.down('w')
   try {
@@ -52,9 +65,11 @@ try {
     b = await page(390, 844)
   await shot(a, 'home')
   await shot(b, 'mobile')
-  await a.click('#guide')
-  assert.doesNotMatch(await a.innerText('#content'), /시간대|라디오|자명종|단서|경로/)
-  await a.keyboard.press('Escape')
+  await a.click('#shop')
+  await a.click('[data-buy=notebook]')
+  await a.waitForFunction(() => document.getElementById('ar-owned-notebook').textContent.includes('1개'))
+  await shot(a, 'shop')
+  await a.click('#close')
   await a.click('#create')
   await a.fill('#seed', 'signal53')
   await a.locator('#count').press('Home')
@@ -66,6 +81,11 @@ try {
   await b.waitForSelector('#lobby:visible')
   await a.waitForFunction(() => document.getElementById('total').textContent === '2 / 6')
   assert.ok(await b.isDisabled('#start'))
+  await a.click('#loadout')
+  await a.click('[data-pack=notebook]')
+  await a.waitForFunction(() => document.getElementById('ar-limit').textContent === '1 / 5')
+  await shot(a, 'loadout')
+  await a.click('#ar-ready')
   await shot(a, 'lobby')
   await a.click('#start')
   for (const p of [a, b]) {
@@ -83,6 +103,10 @@ try {
     assert.equal(await p.locator('#hint button').count(), 0)
     assert.equal(await p.locator('#keys kbd').count(), 7)
   }
+  await a.keyboard.press('1')
+  await a.waitForFunction(() => document.getElementById('held').textContent.includes('읽기'))
+  assert.equal((await state(a)).wallet.items.notebook, 0)
+  // A carried shop item is consumed, and is never duplicated as a recovered prize.
   await a.keyboard.press('Tab')
   assert.ok(await a.isHidden('#dialog'))
   await a.keyboard.press('Enter')
@@ -114,7 +138,18 @@ try {
   assert.equal((await state(b)).game.result, null)
   await shot(a, 'goal')
   for (let i = 1; i < 4; i++) await cross(b)
+  assert.equal((await state(a)).game.result, null)
+  await a.keyboard.down('w')
+  try {
+    await a.waitForFunction(() => document.getElementById('hint').textContent.includes('전화 받기'))
+  } finally {
+    await a.keyboard.up('w')
+  }
+  await shot(a, 'ring')
+  await a.keyboard.press('e')
   for (const p of [a, b]) await p.getByText('전원 탈출 성공').waitFor()
+  assert.equal((await state(a)).settlement.share, 1)
+  assert.equal((await state(a)).wallet.coins, 12)
   await shot(a, 'won')
   await a.click('#again')
   await b.waitForSelector('#lobby:visible')
@@ -151,11 +186,13 @@ try {
   const cdp = await b.context().newCDPSession(b)
   const me = (await state(b)).game.me
   const yaw = Math.atan2(note.x - me.x, me.z - note.z)
-  const swipe = (type, x) => cdp.send('Input.dispatchTouchEvent', {
-    type, touchPoints: [{x, y: 280, id: 1}]
-  })
+  const swipe = (type, x) =>
+    cdp.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: [{ x, y: 280, id: 1 }],
+    })
   await swipe('touchStart', 360)
-  for (let i = 1; i <= 6; i++) await swipe('touchMove', 360 + yaw / .006 * i / 6)
+  for (let i = 1; i <= 6; i++) await swipe('touchMove', 360 + ((yaw / 0.006) * i) / 6)
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await b.locator('#hint button[data-key=KeyF]').waitFor()
   await shot(b, 'touch-item')
