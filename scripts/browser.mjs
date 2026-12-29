@@ -28,7 +28,8 @@ async function cross(p) {
   await p.keyboard.down('w')
   try {
     await p.waitForFunction(() => document.getElementById('hint').textContent.includes('문 열기'))
-    assert.match(await p.innerText('#hint'), /^(?:\[E\]|사용 ·) 문 열기$/)
+    if (p.viewportSize().width > 760) assert.equal(await p.innerText('#hint kbd'), 'E')
+    else assert.equal(await p.innerText('#hint button'), '문 열기')
   } finally {
     await p.keyboard.up('w')
     await p.keyboard.up('Shift')
@@ -37,7 +38,9 @@ async function cross(p) {
   const response = p.waitForResponse(
     (r) => r.url() === base + '/api/action' && r.request().postDataJSON()?.type === 'door',
   )
-  await p.keyboard.press('e')
+  if (from === 0) await shot(p, p.viewportSize().width > 760 ? 'key-door' : 'touch-door')
+  if (p.viewportSize().width > 760) await p.keyboard.press('e')
+  else await p.tap('#hint button')
   const result = await response
   assert.ok(result.ok(), await result.text())
   assert.notEqual((await result.json()).game.room.id, from)
@@ -74,6 +77,11 @@ try {
     assert.ok(!('clues' in g) && !('trail' in g))
     assert.ok(g.room.doors.every((d) => !('label' in d)))
     assert.ok(await p.isHidden('#room'))
+    assert.ok(await p.isHidden('#drop'))
+    assert.equal(await p.locator('#era,#pause').count(), 0)
+    assert.ok(!('past' in g.me) && !('past' in g.room))
+    assert.equal(await p.locator('#hint button').count(), 0)
+    assert.equal(await p.locator('#keys kbd').count(), 7)
   }
   await a.keyboard.press('Tab')
   assert.ok(await a.isHidden('#dialog'))
@@ -84,6 +92,7 @@ try {
   await shot(b, 'touch')
   await shot(a, 'first')
   await cross(a)
+  assert.ok(!(await state(a)).game.room.doors.some((d) => d.yaw === 0))
   await cross(b)
   const original = '창문 옆에서 기다릴게'
   await a.keyboard.press('Enter')
@@ -95,6 +104,11 @@ try {
   assert.ok(!JSON.stringify((await state(b)).game.chat).includes(original))
   await shot(b, 'noise')
   await shot(a, 'clean')
+  await a.waitForResponse(
+    async (r) =>
+      r.url() === base + '/api/state' && (await r.json()).game?.room.doors.some((d) => d.yaw === 0),
+  )
+  await shot(a, 'revealed')
   for (let i = 1; i < 4; i++) await cross(a)
   assert.equal((await state(a)).game.reached, 1)
   assert.equal((await state(b)).game.result, null)
@@ -111,12 +125,16 @@ try {
   await a.waitForSelector('#play:visible')
   await a.keyboard.down('ArrowLeft')
   try {
-    await a.waitForFunction(() => document.getElementById('hint').textContent.includes('수첩'))
+    await a.waitForFunction(() => document.getElementById('hint').textContent.includes('읽기'))
   } finally {
     await a.keyboard.up('ArrowLeft')
   }
+  assert.deepEqual(await a.locator('#hint kbd').allTextContents(), ['E', 'F'])
+  assert.doesNotMatch(await a.innerText('#hint'), /수첩|켜짐|꺼짐|바닥/)
+  await shot(a, 'keys-item')
   await a.keyboard.press('f')
-  await a.waitForFunction(() => document.getElementById('held').textContent.includes('수첩'))
+  await a.waitForFunction(() => document.getElementById('held').textContent.includes('내려놓기'))
+  await shot(a, 'keys-held')
   await a.keyboard.press('r')
   await a.fill('#memo textarea', '기록 07 · <방>')
   await a.click('#memo button')
@@ -129,7 +147,35 @@ try {
   await shot(a, 'notebook')
   await a.keyboard.press('Escape')
   await a.click('#quit')
-  await b.click('#pause')
+  await b.waitForSelector('#play:visible')
+  const cdp = await b.context().newCDPSession(b)
+  const me = (await state(b)).game.me
+  const yaw = Math.atan2(note.x - me.x, me.z - note.z)
+  const swipe = (type, x) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: [{x, y: 280, id: 1}]
+  })
+  await swipe('touchStart', 360)
+  for (let i = 1; i <= 6; i++) await swipe('touchMove', 360 + yaw / .006 * i / 6)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await b.locator('#hint button[data-key=KeyF]').waitFor()
+  await shot(b, 'touch-item')
+  await b.tap('#hint button[data-key=KeyF]')
+  await b.waitForSelector('#drop:visible')
+  await shot(b, 'touch-held')
+  await b.touchscreen.tap(290, 720)
+  await b.waitForSelector('#memo')
+  assert.equal(await b.inputValue('#memo textarea'), '기록 07 · <방>')
+  await b.tap('#close')
+  await b.tap('#drop')
+  await b.waitForSelector('#drop', { state: 'hidden' })
+  await cdp.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [
+      { x: 120, y: 300, id: 1 },
+      { x: 230, y: 305, id: 2 },
+    ],
+  })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await b.click('#quit')
   await b.waitForSelector('#home:visible')
   assert.deepEqual(errors, [])
