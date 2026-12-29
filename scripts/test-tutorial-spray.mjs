@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { gameServer } from '../server/http.mjs'
-import { state } from './browser-walk.mjs'
+import { approachSpray, moveUntil, state } from './browser-walk.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE_PATH || 'playwright-core')
 const live = process.argv.includes('--local')
 const server = live ? null : gameServer({})
@@ -13,23 +13,6 @@ const errors = []
 page.on('pageerror', (error) => errors.push(error.message))
 async function shoot(name) {
   if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/' + name + '.png' })
-}
-async function move(key, until) {
-  const done = page.waitForResponse(
-    async (r) =>
-      r.url() === base + '/api/action' &&
-      r.request().postDataJSON().type === 'move' &&
-      until((await r.json()).game.me),
-  )
-  await page.keyboard.down(key)
-  try {
-    await done
-  } catch (error) {
-    console.error('Blocked moving', key, (await state(page)).game?.me, await page.innerText('#hint'))
-    throw error
-  } finally {
-    await page.keyboard.up(key)
-  }
 }
 try {
   await page.goto(base)
@@ -53,13 +36,11 @@ try {
   }
   await turn(x + 40, (yaw) => yaw > 0.05)
   await turn(x, (yaw) => Math.abs(yaw) < 0.015)
-  await move('w', (me) => me.z <= 2.25)
-  await move('d', (me) => me.x >= 2.14)
-  await page.waitForFunction(() => document.getElementById('hint').textContent.includes('들기'))
+  await approachSpray(page)
   await page.keyboard.press('f')
   await page.waitForSelector('canvas.painting')
-  await move('d', (me) => me.x >= 8.3)
-  await move('ArrowRight', (me) => me.yaw >= 1.22)
+  await moveUntil(page, 'd', (me) => me.x >= 8.3)
+  await moveUntil(page, 'ArrowRight', (me) => me.yaw >= 1.22)
   await page.waitForTimeout(350)
   const first = (await state(page)).game
   console.log(

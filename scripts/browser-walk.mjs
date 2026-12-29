@@ -1,6 +1,26 @@
 // Walk via the public movement endpoint, without any server-side test hooks.
 // Navigation helpers keep the tests independent of frame pacing under SwiftShader.
 export const state = (page) => page.evaluate(() => fetch('/api/state').then((r) => r.json()))
+
+// A delayed browser response while holding a key can carry the camera past
+// the target. Release it before checking the position acknowledged by the game.
+export async function moveUntil(page, key, until) {
+  let me
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press(key, { delay: 120 })
+    const snapshot = await page.waitForResponse('**/api/state')
+    me = (await snapshot.json()).game.me
+    if (until(me)) return
+  }
+  throw new Error('Blocked moving ' + key + ' at ' + [me.x, me.z, me.yaw].join(', '))
+}
+
+export async function approachSpray(page) {
+  await moveUntil(page, 'w', (me) => me.z <= 2.25)
+  await moveUntil(page, 'd', (me) => me.x >= 2.15)
+  await page.waitForFunction(() => document.getElementById('hint').textContent.includes('들기'))
+}
+
 export async function act(page, type, fields = {}) {
   const response = await page.request.post(new URL('/api/action', page.url()).href, {
     data: { type, ...fields },

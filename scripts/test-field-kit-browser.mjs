@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { gameServer } from '../server/http.mjs'
-import { act, state, walkTo } from './browser-walk.mjs'
+import { act, approachSpray, moveUntil, state, walkTo } from './browser-walk.mjs'
 import { distance } from '../public/rules.mjs'
 import { FLOOR } from '../public/walls.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE_PATH || 'playwright-core')
@@ -27,29 +27,13 @@ async function open(mobile) {
 async function shot(p, name) {
   if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/' + name + '.png' })
 }
-async function move(p, key, until) {
-  const moved = p.waitForResponse(
-    async (r) =>
-      r.url() === base + '/api/action' &&
-      r.request().postDataJSON().type === 'move' &&
-      until((await r.json()).game.me),
-  )
-  await p.keyboard.down(key)
-  try {
-    await moved
-  } finally {
-    await p.keyboard.up(key)
-  }
-}
 async function floorPaint(mobile) {
   const p = await open(mobile)
   const name = mobile ? 'touch' : 'desktop'
   try {
     await p.click('#tutorial')
     await p.waitForFunction(() => document.getElementById('view').width !== 300)
-    await move(p, 'w', (me) => me.z <= 2.25)
-    await move(p, 'd', (me) => me.x >= 2.15)
-    await p.waitForFunction(() => document.getElementById('hint').textContent.includes('들기'))
+    await approachSpray(p)
     if (mobile) await p.tap('[data-key=KeyF]')
     else await p.keyboard.press('f')
     await p.waitForSelector('#view.painting')
@@ -81,7 +65,7 @@ async function floorPaint(mobile) {
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     } else {
       await p.mouse.down()
-      await move(p, 'w', (me) => me.z <= 0.85)
+      await moveUntil(p, 'w', (me) => me.z <= 0.85)
       await p.mouse.up()
     }
     await waitForFloor
