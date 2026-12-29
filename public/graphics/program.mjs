@@ -1,0 +1,179 @@
+// The shell is subdivided for per-vertex light evaluation. This keeps a room
+// with many lights inexpensive on mobile GPUs and avoids shadow-map passes.
+const vertex = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec3 color;
+layout(location=3) in vec3 tex;
+
+uniform vec3 eye;
+uniform mat3 view;
+uniform vec2 lens;
+uniform vec4 pose;
+uniform vec4 state; // object scale, carried in first person, lamp power, stride
+uniform int count;
+uniform vec4 lamps[24];
+uniform vec3 hues[24];
+uniform float time;
+
+out vec2 uv;
+out vec3 albedo;
+out vec3 light;
+out float depth;
+flat out int layer;
+
+void main() {
+  vec3 local = position;
+  if (state.y > 1.5) {
+    local.yz = mat2(.7648, .6442, -.6442, .7648) * local.yz;
+  }
+  if (state.w != 0.0 && local.y < .82) {
+    float stride = sign(local.x) * state.w * (.82 - local.y);
+    local.z += stride * .34;
+    local.y += max(0.0, stride * .105);
+  }
+  float c = cos(pose.w), s = sin(pose.w);
+  mat3 rotation = mat3(c,0,-s, 0,1,0, s,0,c);
+  vec3 n = rotation * normal;
+  vec3 world = rotation * (local * state.x) + pose.xyz;
+  vec3 p = view * (world - eye);
+  if (state.y > .5) {
+    // A hand model is expressed directly in eye space, independent of pitch.
+    p = vec3(world.xy, -world.z);
+    world = eye + transpose(view) * p;
+    n = transpose(view) * vec3(n.xy, -n.z);
+  }
+  gl_Position = vec4(p.xy * lens, p.z * 1.0012 - .05003, p.z);
+  depth = p.z;
+  layer = int(tex.z);
+  uv = tex.xy;
+  albedo = color;
+  light = vec3(.245, .23, .205) + .052 * n.y;
+  for (int i = 0; i < count; i++) {
+    vec3 l = lamps[i].xyz - world;
+    float d2 = dot(l,l);
+    float facing = max(0., dot(n,l) * inversesqrt(.001 + d2));
+    float falloff = 1. / (1. + d2 * (.395 + d2 * .0058));
+    light += hues[i] * lamps[i].w * (.04 + 1.08 * facing) * falloff;
+  }
+  if (state.z > 0.0 && local.y > 1.323 && local.y < 1.718) {
+    light += vec3(.69,.49,.17);
+  }
+  if (state.y > .5) light = max(light,vec3(.86,.77,.68));
+  if (layer >= 10) light = max(light, vec3(.87,.83,.76));
+  if (layer >= 17) light = vec3(1.0);
+}`
+
+const fragment = `#version 300 es
+precision highp float;
+precision highp sampler2DArray;
+uniform sampler2DArray tiles;
+uniform sampler2DArray signs;
+uniform vec2 resolution;
+uniform float time;
+uniform bool past;
+
+in vec2 uv;
+in vec3 albedo;
+in vec3 light;
+in float depth;
+flat in int layer;
+out vec4 finalColor;
+
+void main() {
+  vec2 screen = gl_FragCoord.xy / resolution - .5;
+  vec3 color = albedo;
+  float opacity = 1.;
+  vec2 radial = uv * 2. - 1.;
+  if (layer == -3) {
+    // Contact shadow and a broader ambient penumbra.
+    float r2 = dot(radial,radial);
+    finalColor = vec4(.025,.018,.009, .46*exp(-3.7*r2) + .38*exp(-12.*r2));
+    return;
+  } else if (layer == -4) {
+    finalColor = vec4(color, exp(-4.2 * dot(radial,radial)));
+    return;
+  } else if (layer == -5) {
+    float dist = uv.y;
+    float cutoff = abs(radial.x - (.21 - .73 * dist)) / (.104 + .78 * dist);
+    finalColor = vec4(color, (1. - smoothstep(.25,1.,cutoff)) * pow(1. - dist, 1.32));
+    return;
+  } else if (layer == -6) {
+    float ridges = .91 + .09 * sin(uv.y * 19.) + .021 * sin(uv.x * 270.);
+    float jitter = .982 + .018 * sin(71. * time);
+    color = mix(albedo, vec3(1.), .3) * 1.18 * ridges * jitter;
+  } else if (layer != -2) {
+    if (layer >= 10) {
+      vec2 coordinates = uv;
+      if (layer >= 17) coordinates.y = .5 + (uv.y - .5) * .2;
+      vec4 label = texture(signs,vec3(coordinates,float(layer - 10)));
+      color *= label.rgb;
+      opacity = label.a;
+    } else if (layer >= 0) {
+      color *= texture(tiles,vec3(uv,float(layer))).rgb;
+    }
+    color *= light;
+    float peak = max(color.r, max(color.g, color.b));
+    if (peak > .81 && layer < 10) color *= (.81 + .19 * (1. - exp((.81 - peak) * 5.26))) / peak;
+  }
+  if (past && layer < 17) {
+    vec3 cold = vec3(.73,.98,1.12) * color;
+    color = mix(cold, vec3(dot(cold, vec3(.21,.72,.07))), .25);
+  }
+  color = mix(color, past ? vec3(.19,.27,.28) : vec3(.36,.31,.19), min(.36, depth * depth * .0018));
+  float grain = fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
+  color *= 1. - .54 * dot(screen,screen);
+  color += (grain - .5) * .022;
+  finalColor = vec4(color, opacity);
+}`
+
+export function program(gl) {
+  const result = gl.createProgram()
+  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+    const shader = gl.createShader(type)
+    gl.shaderSource(shader, source)
+    gl.compileShader(shader)
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      throw new Error('WebGL shader: ' + gl.getShaderInfoLog(shader))
+    }
+    gl.attachShader(result, shader)
+    gl.deleteShader(shader)
+  }
+  gl.linkProgram(result)
+  if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result))
+  gl.useProgram(result)
+  const locations = {}
+  for (const key of ['eye', 'view', 'lens', 'pose', 'state', 'count', 'lamps', 'hues', 'time', 'past', 'tiles', 'signs', 'resolution']) {
+    locations[key] = gl.getUniformLocation(result, key)
+  }
+  gl.uniform1i(locations.tiles, 0)
+  gl.uniform1i(locations.signs, 1)
+  return { locations, dispose() { gl.deleteProgram(result) } }
+}
+
+export function upload(gl, mesh) {
+  const vao = gl.createVertexArray()
+  const vertices = gl.createBuffer(), indices = gl.createBuffer()
+  const count = mesh.indices.length
+  gl.bindVertexArray(vao)
+  gl.bindBuffer(gl.ARRAY_BUFFER, vertices)
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.vertices), gl.STATIC_DRAW)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.indices), gl.STATIC_DRAW)
+  for (let i = 0; i < 4; i++) {
+    gl.enableVertexAttribArray(i)
+    gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 48, i * 12)
+  }
+  return {
+    draw() {
+      gl.bindVertexArray(vao)
+      gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0)
+    },
+    dispose() {
+      gl.deleteVertexArray(vao)
+      gl.deleteBuffer(vertices)
+      gl.deleteBuffer(indices)
+    },
+  }
+}
