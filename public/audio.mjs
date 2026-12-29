@@ -59,7 +59,7 @@ export class Foley {
   }
 
   // Narrow-band filtered noise, or a mechanical resonance with a pitch sweep.
-  voice(wave, hz, pan, at, gain, duration, endHz) {
+  voice(wave, hz, pan, at, gain, duration, endHz, hold = 0) {
     const ctx = this.ctx
     const source = wave === 'noise' ? ctx.createBufferSource() : ctx.createOscillator()
     const channel = ctx.createStereoPanner()
@@ -86,7 +86,10 @@ export class Foley {
     if (duration) {
       level.setValueAtTime(0, at)
       level.linearRampToValueAtTime(gain, at + Math.min(.016, duration * .12))
-      level.exponentialRampToValueAtTime(.00001, at + duration)
+      if (hold) {
+        level.setValueAtTime(gain, at + hold)
+        level.linearRampToValueAtTime(0, at + duration)
+      } else level.exponentialRampToValueAtTime(.00001, at + duration)
       source.stop(at + duration + .005)
     } else level.value = 0
     return { level, pan: channel.pan, source }
@@ -112,6 +115,13 @@ export class Foley {
       air(delay, hz, .052, .27)
       tone(delay, hz / 4, hz / 7, .045, .084, 'triangle')
     }
+    // A spring snaps against the strike plate, then the heavier bolt settles.
+    const latch = delay => {
+      air(delay, 4850, .023, .44)
+      tone(delay, 2690, 2560, .084, .068)
+      tone(delay + .004, 680, 335, .058, .145, 'triangle')
+      air(delay + .007, 1120, .074, .36)
+    }
     switch (event) {
       case 'step':
         // A muffled heel, a short carpet scrape and the weight rolling forward.
@@ -120,14 +130,23 @@ export class Foley {
         air(.047, 2200 * jitter(), .22, .18)
         tone(.06, 78 * jitter(), 51, .14, .075)
         break
+      case 'unlock':
+        click(0, 3840)
+        tone(0, 3590, 3370, .053, .061)
+        latch(.079)
+        break
       case 'door':
-        click(0, 2300)
-        click(.064, 1170)
+        latch(0)
         tone(.09, 430 * jitter(), 159, .56, .045, 'triangle')
         air(.11, 900, .55, .21)
         tone(.36, 111, 35, .51, .32)
         air(.36, 270, .38, .65)
         click(.4, 940)
+        break
+      case 'spray':
+        // The nozzle hiss overlaps the next 125 ms stroke, without a repeated click.
+        this.voice('noise', 6300 * jitter(), pan, now, .14 * volume, .158, 0, .123)
+        this.voice('noise', 1830 * jitter(), pan, now, .096 * volume, .16, 0, .119)
         break
       case 'toggleOn':
       case 'toggleOff': {
@@ -206,7 +225,6 @@ export class Foley {
     this.beds ??= {
       hum: this.voice('sine', 120, 0, now),
       air: this.voice('noise', 490, 0, now),
-      past: this.voice('sine', 123.5, 0, now),
       lamp: this.voice('triangle', 240, 0, now),
       radio: this.voice('noise', 2050, 0, now),
       fridge: this.voice('triangle', 71, 0, now),
@@ -217,7 +235,6 @@ export class Foley {
     }
     mix(this.beds.hum, room.goal ? .008 : .022)
     mix(this.beds.air, room.goal ? .034 : .083)
-    mix(this.beds.past, room.past ? .019 : 0)
     // Mix the nearest powered device of each kind. Limiting the number of
     // continuous sources keeps moving dozens of props into one room cheap.
     for (const [kind, level] of Object.entries({radio:.13, fridge:.06, lamp:.014, clock:.26})) {
