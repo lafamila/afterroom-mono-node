@@ -1,0 +1,44 @@
+# Afterroom 로그인과 친구 초대
+
+## 로컬에서 두 계정으로 해 보기
+
+다음 명령은 운영용 비밀값 없이 실제 `auth-api-nest`와 `chat-api-nest`를 임시 포트에서 실행한다. Node 24 이상, 두 형제 레포의 `node_modules`와 최신 `dist` 빌드, PATH에 등록된 PostgreSQL의 `initdb`와 `postgres`, Docker와 로컬 이미지 `redis:8.2-m01-alpine3.22`가 필요하다. 이미지가 없을 때 자동으로 내려받지 않는다.
+
+```sh
+node scripts/test-workspace-auth.mjs --play
+```
+
+1. 터미널에 표시된 게임 주소를 브라우저 두 개 또는 일반 창과 시크릿 창에 각각 연다. 같은 프로필의 탭은 세션을 공유한다.
+2. 각 창에서 OhAuth 로그인을 선택하고, 터미널에 표시된 서로 다른 임시 ID와 이번 실행 전용 비밀번호로 로그인한다. 두 계정은 이미 친구이며 `player` 권한이 있다.
+3. 첫 플레이어가 대기실을 생성하고 친구 목록에서 두 번째 플레이어를 초대한다. 두 번째 플레이어가 수락하면 두 명이 같은 대기실에 표시된다.
+4. 종료할 때 실행한 터미널에서 Ctrl+C를 누르면 임시 서버, 전용 PostgreSQL 디렉터리, Redis 컨테이너가 정리된다. 임시 계정과 친구 관계는 보존되지 않는다.
+
+### 자동 검증
+
+```sh
+node --test tests/auth.test.mjs
+node scripts/test-workspace-auth.mjs --adapter-only
+node scripts/test-workspace-auth.mjs
+```
+
+첫 명령은 Node만 있으면 실행된다. 서명된 테스트 토큰으로 잘못된 상태값과 nonce, 서명·만료·발급자·대상, 게임 정책, 친구 삭제, 권한 변경, 로그아웃과 토큰 갱신의 동시 처리를 확인한다. 두 번째는 격리 DB에서 실제 서비스 신청·승인, 회원가입, 승급, 친구 요청·수락, OhAuth 로그인·갱신·폐기를 확인한다. 마지막 명령은 게임 서버의 서로 다른 세션에서 로그인·초대·수락·경기 시작·근거리 채팅을 검증한다. 이어서 두 번째 초대가 보류된 상태에서 친구를 해제하면 수락이 거절되는지, 로그아웃하면 마지막 갱신 토큰이 폐기되는지도 검사한다. 네트워크는 루프백을 사용하고 부모 환경의 DB 주소와 고객 인증 정보는 자식 프로세스에 상속하지 않는다.
+
+## 기존 OhAuth 환경에 연결
+
+```sh
+node scripts/auth-onboarding.mjs > /tmp/afterroom-onboarding.json
+# 운영용 파일을 만들 때는 실제 HTTPS 게임 주소로 바꾼다.
+PUBLIC_ORIGIN=https://game.example.com node scripts/auth-onboarding.mjs > /tmp/afterroom-production.json
+```
+
+* 출력한 JSON을 OhAuth 관리자의 `/service` 페이지로 가져와 서비스 신청에 사용한다. 스크립트는 파일 내용만 출력한다. `requesterName`, `requesterEmail`은 가져올 때 로그인한 관리자의 값으로 바뀐다. 이미 승인된 서비스의 주소나 권한을 변경할 때는 업데이트 신청을 사용한다. 한 환경에서 여러 주소를 지원하려면 승인받을 주소 모두를 redirect 목록에 포함한다.
+* `afterroom`은 `game` 유형이다. `afterroom-web`은 confidential OIDC 클라이언트이며 리다이렉트 주소는 정확히 `PUBLIC_ORIGIN/auth/callback`이다. 로컬 기본 주소는 `http://localhost:3055/auth/callback`이다. 승인 시 한 번 발급되는 클라이언트 비밀값은 서버의 `AFTERROOM_OIDC_CLIENT_SECRET`에만 넣는다. 신청 수정용 request secret은 게임에 넣지 않는다. 별도 서비스 자격 증명은 필요 없다.
+* `.env.example`을 참고하여 게임 서버의 `.env`에 `PUBLIC_ORIGIN`, `AUTH_ISSUER_URL`, `AUTH_PUBLIC_BASE_URL`, `AUTH_API_BASE_URL`, `AUTH_JWKS_URL`, `AFTERROOM_OIDC_CLIENT_ID`, `AFTERROOM_OIDC_CLIENT_SECRET`, `AFTERROOM_OIDC_REDIRECT_URI`, `CHAT_API_URL`을 설정한다. issuer와 사용자에게 보이는 Auth·게임 주소는 운영 환경에서 HTTPS여야 한다. 서버끼리 통신하는 주소에는 신뢰할 수 있는 내부 경로 또는 HTTPS를 사용한다. `AUTH_SERVICE_KEY`는 `afterroom`이다.
+* Chat 서버의 `AUTH_ALLOWED_SERVICE_KEYS` 목록에 기존 키를 보존하면서 `afterroom`을 추가한다. Auth와 Chat은 같은 발급자와 공개 키를 사용해야 한다. 게임, Chat, Auth 간 공용 계정 기준은 Auth 토큰의 `sub`다. 서버는 로그인으로 확인한 계정 ID를 현재 친구 목록의 ID와 비교한다. 표시 이름이나 이메일만 일치하면 초대할 수 없다.
+* 최초 로그인 때 부여되는 `visitor`는 코드로 참가할 수 있다. 친구 목록과 직접 초대·수락은 양쪽 계정이 각각 `player` 또는 Auth가 부여한 `superadmin`이고 Chat에서 서로 친구인 경우만 허용한다. `player` 등급은 Auth 서비스 권한 승인 절차를 거쳐 부여한다.
+
+## 흐름과 수명
+
+게임은 `GET /auth/login`으로 로그인 요청을 시작한다. 서버 세션에 state, nonce와 PKCE verifier를 저장한다. 콜백의 상태값을 확인한 후 일회용 요청을 소비하고, 승인 코드를 교환해 RS256 서명과 issuer, 만료, ID 토큰의 대상·nonce 및 access token의 `service:afterroom` 대상과 권한을 검증한다. 게임에서 제한된 카카오 로그인은 현재 서명된 인증 방식에 따라 거부한다. 토큰은 서버 메모리에만 두고 만료 60초 전부터 갱신한다.
+
+`GET /api/friends`와 초대 절차는 사용자 access token으로 Chat의 `POST /api/session/exchange`를 호출한다. 반환된 서비스 키·계정·유효기간을 확인한 후 `GET /api/friends`에서 현재 친구 관계를 조회한다. 매번 단기 Chat 세션을 폐기한다. `POST /api/action`의 `invite` 및 `accept` 단계에서 친구 관계를 다시 확인하므로 초대를 받은 뒤 관계가 끊기면 수락할 수 없다. 초대는 게임 대기실에만 표시된다. 경기 중 거리·시간대에 따른 채팅과 오브젝트 메시지도 게임이 직접 처리하며 외부 DM으로 보내지 않는다.
