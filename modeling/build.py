@@ -13,6 +13,7 @@ sys.path.insert(0, str(HERE))
 
 import geometry
 import objects
+import grips
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -38,6 +39,9 @@ for part, x, z, base in ((objects.lever(), 1.775, .921, .066),
     part.location = (x, -z, base)
     part.rotation_euler.x = -math.pi/2
     models.append(part)
+
+# Each carry pose replaces the resting right forearm, and stays hidden in the studio.
+models.extend(grips.variants())
 
 # An editable contact-sheet stage for inspecting the shapes and proportions.
 studio = bpy.data.collections.new('Studio')

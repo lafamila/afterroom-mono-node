@@ -36,6 +36,8 @@ class Model:
         self.materials = []
         self.slots = []
         self.smooth = []
+        self.zone = self.limb = self.rest_arm_start = None
+        self.groups = {}
 
     def add(self, bm, color, pos, rotation, smooth=False):
         if color not in self.slots:
@@ -43,6 +45,10 @@ class Model:
         bm.normal_update()
         bm.verts.index_update()
         offset = len(self.points)
+        for prefix, name in (('dye', self.zone), ('limb', self.limb)):
+            if name:
+                group = self.groups.setdefault(f'{prefix}.{name}', [])
+                group.extend(range(offset, offset+len(bm.verts)))
         rot = Euler(rotation, 'XYZ').to_matrix()
         self.points.extend(tuple(TO_BLENDER @ (Vector(pos) + rot @ v.co)) for v in bm.verts)
         for f in bm.faces:
@@ -122,6 +128,10 @@ class Model:
             raise RuntimeError(f'Invalid geometry: {self.name}')
         obj = bpy.data.objects.new(self.name, mesh)
         bpy.context.scene.collection.objects.link(obj)
+        for name, members in self.groups.items():
+            obj.vertex_groups.new(name=name).add(members, 1.0, 'REPLACE')
+        if self.rest_arm_start is not None:
+            obj['restArmStart'] = self.rest_arm_start
         obj.asset_mark()
         return obj
 
@@ -137,6 +147,8 @@ def export(obj, directory):
     colors = [rounded(rgb(m.name), 3) for m in mesh.materials]
     cache = {}
     data = {'positions': [], 'normals': [], 'colors': [], 'indices': []}
+    if 'sockets' in obj:
+        data['sockets'] = {name: rounded(point, 5) for name, point in obj['sockets'].items()}
     for triangle in mesh.loop_triangles:
         color = colors[triangle.material_index]
         for i, loop in zip(triangle.vertices, triangle.loops):
@@ -144,8 +156,20 @@ def export(obj, directory):
             key = (i, normal, color)
             if 'handsetStart' in obj and i >= obj['handsetStart'] and 'handsetFirst' not in data:
                 data['handsetFirst'] = len(cache)
+            if 'restArmStart' in obj and i >= obj['restArmStart'] and 'restArmFirst' not in data:
+                # drawElements consumes indices. The groups below address exported vertices instead.
+                data['restArmFirst'] = len(data['indices'])
             if key not in cache:
-                cache[key] = len(cache)
+                vertex = len(cache)
+                cache[key] = vertex
+                for binding in mesh.vertices[i].groups:
+                    prefix, name = obj.vertex_groups[binding.group].name.split('.', 1)
+                    field = {'dye': 'dyeZones', 'limb': 'limbs'}[prefix]
+                    runs = data.setdefault(field, {}).setdefault(name, [])
+                    if runs and sum(runs[-1]) == vertex:
+                        runs[-1][1] += 1
+                    else:
+                        runs.append([vertex, 1])
                 data['positions'].extend(rounded(TO_GAME @ mesh.vertices[i].co, 5))
                 data['normals'].extend(normal)
                 data['colors'].extend(color)

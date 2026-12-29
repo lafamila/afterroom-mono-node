@@ -1,6 +1,7 @@
 """Afterroom prop collection. All measurements in meters. Local +Z faces the player."""
 from math import cos, sin, tau
 from geometry import Model
+from explorer import player
 
 INK = '252829'
 RUBBER = '383938'
@@ -245,75 +246,6 @@ def cabinet(opened=False):
             m.disc('6c7266', s*.103, y-.04, .324+offset, .005, .002, 8)
     m.disc(NICKEL, .316, 1.243, .29+offset, .028, .023)
     m.box(INK, .316, 1.243, .302+offset, .006, .027, .003)
-    return m.finish()
-
-
-def player():
-    """Field technician with a sealed hood, black visor and an old filtration pack."""
-    m = Model('player')
-    shell, seam, cuff = 'dca334', 'a76e24', '584838'
-    mask, glass = '212b2a', '263b3e'
-    for s in (-1, 1):
-        x = s*.104
-        # Molded rubber boot with separate tread, reinforced toe and ankle cuff.
-        m.box('202425', x, .028, .035, .176, .056, .298, .024)
-        m.box('3b3730', x, .093, .033, .163, .101, .281, .043, steps=2)
-        m.box('49443a', x, .158, -.012, .139, .14, .17, .041)
-        m.box(INK, x, .216, -.009, .157, .041, .186, .017)
-        m.ball(shell, x, .374, -.008, .179, .331, .201, power=.68)
-        m.cyl('dfce86', x, .31, -.008, .108, .045, n=12)
-        m.ball(shell, x, .653, 0, .201, .424, .229, power=.65)
-        m.box(cuff, x, .491, .095, .133, .158, .044, .019)
-        m.box('665747', x, .496, .12, .097, .106, .019, .009)
-        for y in (.458, .49, .522):
-            m.box(RUBBER, x, y, .13, .077, .008, .004)
-        # Sleeves project outward from the shoulders and return at the gloves.
-        m.ball(shell, s*.238, 1.207, -.015, .174, .36, .208, (0, 0, s*.148), power=.73)
-        m.ball('cc902f', s*.264, .969, .026, .155, .313, .167, (-.28, 0, 0), power=.66)
-        m.cyl('f1dc90', s*.251, 1.138, -.015, .109, .052, n=12, rot=(0, 0, s*.148))
-        m.cyl(INK, s*.254, .863, .062, .081, .088, n=10, rot=(-.29, 0, 0))
-        m.ball(RUBBER, s*.251, .765, .096, .137, .178, .134, (-.28, 0, 0), power=.65)
-        m.ball(INK, s*.195, .768, .136, .063, .104, .077, (0, 0, s*.32))
-    m.ball(shell, 0, .83, 0, .403, .256, .257, power=.71, n=12)
-    m.ball(shell, 0, 1.129, -.008, .446, .541, .316, power=.63, n=16)
-    m.box(seam, 0, 1.144, .151, .032, .391, .012)
-    m.box(BRASS, 0, 1.163, .16, .01, .304, .007)
-    m.box(RUBBER, 0, .914, .001, .438, .089, .325, .042, steps=2)
-    m.box(STEEL, 0, .914, .168, .124, .067, .024, .009)
-    m.box(INK, 0, .914, .182, .065, .033, .006)
-    for s in (-1, 1):
-        m.box('504937', s*.132, 1.157, .143, .049, .435, .03, .012, (0, 0, -s*.113))
-        m.box(NICKEL, s*.135, 1.153, .163, .056, .052, .015, .005)
-        m.box('434035', s*.135, 1.153, .172, .036, .027, .005)
-        m.box('70552d', s*.142, .92, .169, .122, .133, .072, .011)
-        m.box('947442', s*.142, .949, .211, .118, .055, .017, .006)
-        m.disc(BRASS, s*.142, .94, .222, .009, .005, 8)
-    # A rear oxygen pack with pressure tanks and stripes visible in the dark.
-    m.box('424239', 0, 1.145, -.193, .313, .459, .155, .043, steps=2)
-    m.box('85806b', 0, 1.163, -.272, .197, .321, .033, .014)
-    m.box('d5ca7e', 0, 1.237, -.291, .176, .057, .009)
-    for i in range(4):
-        m.box('343d38', 0, 1.049+i*.027, -.292, .143, .013, .008)
-    for s in (-1, 1):
-        m.ball('bec3a1', s*.147, 1.159, -.218, .102, .39, .109, power=.71)
-        for y in (1.061, 1.254):
-            m.cyl('41443b', s*.147, y, -.218, .056, .046, n=10)
-    # Sealed hood. Ink trim and a sliver of turquoise reflection keep the visor legible.
-    m.cyl(cuff, 0, 1.374, -.002, .183, .086, .16)
-    m.ball('e4b448', 0, 1.592, 0, .433, .44, .421, power=.8, n=16)
-    m.ball(mask, 0, 1.596, .125, .39, .32, .232, power=.68, n=16)
-    m.ball(glass, 0, 1.631, .165, .349, .198, .183, power=.58, n=16)
-    m.box('477275', -.027, 1.675, .253, .181, .015, .003, rot=(0, 0, .025))
-    m.box('749698', .094, 1.676, .25, .039, .012, .003)
-    m.box('1f2827', 0, 1.486, .208, .209, .121, .078, .036, steps=2)
-    m.disc('8a8170', 0, 1.483, .252, .061, .024)
-    m.disc(INK, 0, 1.483, .266, .046, .011)
-    for i in (-1, 0, 1):
-        m.box('504e42', 0, 1.483+i*.021, .274, .064, .007, .006)
-    for s in (-1, 1):
-        m.rod('3b423b', (s*.087, 1.479, .167), (s*.141, 1.47, .218), .057, end=.048, n=10)
-        m.disc('b87838', s*.144, 1.467, .222, .045, .037, 10)
-        m.disc('292f2e', s*.144, 1.467, .244, .037, .01, 10)
     return m.finish()
 
 
