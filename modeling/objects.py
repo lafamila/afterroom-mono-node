@@ -301,3 +301,39 @@ def player():
         m.disc('b87838', s*.144, 1.467, .222, .045, .037, 10)
         m.disc('292f2e', s*.144, 1.467, .244, .037, .01, 10)
     return m.finish()
+
+
+def spray():
+    """Enamel paint can with a wraparound scarlet band and exposed push nozzle."""
+    m = Model('spray')
+    scarlet, vermilion, enamel = 'cb2d23', 'f05231', 'f3e4bd'
+    # Rolled steel seams and a raised band wrapping the cream label.
+    m.cyl('76756c', 0, .004, 0, .078, .008, n=24)
+    m.cyl('d4cdb8', 0, .011, 0, .08, .009, n=24)
+    m.cyl(enamel, 0, .174, 0, .076, .32, n=24)
+    m.cyl(scarlet, 0, .053, 0, .0766, .073, n=24)
+    for y, color in ((.101, vermilion), (.296, INK), (.311, scarlet)):
+        m.cyl(color, 0, y, 0, .0766, .009, n=24)
+    m.cyl(scarlet, 0, .217, 0, .0766, .132, n=24)
+    # A cream location-arrow badge, with a dark outline and two sienna label rules.
+    m.disc('76251e', 0, .218, .07, .046, .012, 20)
+    m.disc(enamel, 0, .218, .075, .041, .004, 20)
+    for s in (-1, 1):
+        m.box(scarlet, .012*s, .224, .078, .013, .047, .002, rot=(0, 0, s*.57))
+    m.box(scarlet, 0, .207, .078, .012, .03, .002)
+    for y, width in ((.133, .069), (.122, .046)):
+        m.box('80553c', 0, y, .076, width, .005, .002)
+    # A crimped shoulder, dark valve stem and ribbed plastic nozzle.
+    m.cyl('918d84', 0, .332, 0, .08, .01, n=24)
+    m.cyl('c7c4ae', 0, .343, 0, .078, .014, .074, n=24)
+    m.cyl('b7b7a6', 0, .362, 0, .074, .024, .048, n=24)
+    m.cyl('ddd9c5', 0, .377, 0, .048, .01, n=20)
+    m.cyl('746b5c', 0, .385, 0, .032, .01, n=16)
+    m.cyl(INK, 0, .39, 0, .017, .014)
+    m.cyl(scarlet, 0, .411, 0, .025, .036, n=16)
+    m.cyl(vermilion, 0, .428, 0, .025, .004, n=16)
+    m.disc(WHITE, 0, .411, .025, .012, .009)
+    m.disc(INK, 0, .411, .03, .006, .003)
+    for i in (-1, 0, 1):
+        m.box('f46b4b', 0, .429, i*.009-.005, .032, .002, .003)
+    return m.finish()

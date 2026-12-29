@@ -19,15 +19,15 @@ scene = bpy.context.scene
 scene.name = 'Afterroom · Lost and found'
 models = [make() for make in (
     objects.board, objects.fridge, objects.lamp, objects.player, objects.cabinet,
-    objects.chair, objects.radio, objects.notebook, objects.clock,
+    objects.chair, objects.radio, objects.notebook, objects.clock, objects.spray,
 )]
 
 # These display transforms are not exported. Each mesh has a bottom-centred origin.
 for model, x, depth, angle in zip(
         models,
-        (-2.61, -1.017, -.142, .82, 1.839, 2.956, -.805, -.008, .463),
-        (-.783, -.702, -.59, -.49, -.629, -.118, .67, .832, .701),
-        (8, 12, 0, -13, -18, -31, 12, -14, -16)):
+        (-2.61, -1.017, -.142, .82, 1.839, 2.956, -.805, -.008, .463, -1.312),
+        (-.783, -.702, -.59, -.49, -.629, -.118, .67, .832, .701, .856),
+        (8, 12, 0, -13, -18, -31, 12, -14, -16, -10)):
     model.location = (x, -depth, 0)
     model.rotation_euler.z = math.radians(angle)
 

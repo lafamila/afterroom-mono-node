@@ -1,6 +1,6 @@
 # Afterroom 소품 제작
 
-![칠판, 냉장고, 스탠드, 탐사원, 서류함, 의자, 라디오, 수첩, 자명종의 Blender 렌더](studio.png)
+![칠판, 냉장고, 스탠드, 탐사원, 서류함, 의자, 페인트 스프레이, 라디오, 수첩, 자명종의 Blender 렌더](studio.png)
 
 [Afterroom.blend](Afterroom.blend)에 각 소품을 독립 메시로 담았다. Asset Browser에서 꺼내 쓰거나 F12로 전체 장면을 렌더할 수 있다. 게임은 [public/models](../public/models) 아래의 JSON 파일만 읽는다. Blender와 Python은 모델을 다시 만들 때만 필요하다.
 
@@ -24,4 +24,5 @@ node --test modeling/models.test.mjs
 - [objects.py](objects.py)에서 물체를 조립하고 [geometry.py](geometry.py)에서 Blender 메시와 WebGL 데이터를 만든다. 쇼케이스 위치와 카메라 회전은 웹 메시에서 제외한다.
 - 물체의 바닥 중심을 원점으로 두고 미터 단위를 쓴다. 위는 +Y, 정면은 +Z다. `positions`와 `normals`는 XYZ, `colors`는 0~1 사이의 sRGB를 RGB 순으로 나열한다. `indices`는 삼각형마다 반시계 방향 정점 인덱스 3개를 쓴다.
 - 칠판 필기면 중앙은 (0, 1.30, 0.038), 여백을 제외한 면적은 1.58 × 0.95m다. 스탠드 갓의 중심 높이는 1.52m다.
+- 스프레이 캔은 지름 0.16m, 높이 0.43m다. 분사구는 +Z 방향이고 출구 중심은 (0, 0.411, 0.0315)다.
 - [models.test.mjs](models.test.mjs)는 게임에 등록된 소품과 캐릭터의 바닥 높이, 상호작용 높이, 색상, 법선, 인덱스와 삼각형 방향을 확인한다.
