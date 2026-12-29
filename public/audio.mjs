@@ -283,6 +283,21 @@ export class Foley {
         tone(0, 3590, 3370, .053, .061)
         latch(.079)
         break
+      case 'locked':
+        // Lever travel, deadbolt impact, two short rattles and spring return.
+        // Keep the last contact at 380 ms so its reflection ends with the motion.
+        air(0, 860, .117, .22)
+        tone(.007, 412, 202, .124, .048, 'triangle')
+        tone(.10, 172, 63, .188, .33)
+        air(.10, 370, .144, .66)
+        tone(.104, 596, 372, .085, .088, 'triangle')
+        click(.17, 1370)
+        click(.22, 1950)
+        tone(.30, 382, 780, .095, .066, 'triangle')
+        air(.303, 1420, .085, .15)
+        tone(.38, 664, 244, .056, .135, 'triangle')
+        air(.38, 2160, .052, .25)
+        break
       case 'door':
         latch(0)
         tone(.09, 430 * jitter(), 159, .56, .045, 'triangle')

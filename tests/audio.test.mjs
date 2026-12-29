@@ -10,6 +10,7 @@ test('game controls are safe before a gesture or without Web Audio', () => {
   sound.setMuted(true)
   sound.unlock()
   sound.play('unlock')
+  sound.play('locked')
   sound.play('door')
   sound.play('spray', 'spray')
   sound.play('empty', 'spray')
@@ -153,6 +154,7 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       }
     })
     shots.unlock = await render(s => s.play('unlock', 'door', .68))
+    shots.locked = await render(s => s.play('locked'))
     shots.door = await render(s => s.play('door', 'door', -.68))
     shots.spray = await render(s => s.play('spray', 'spray'))
     shots.emptyCan = await render(s => s.play('empty', 'spray'))
@@ -238,6 +240,7 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       s.setMuted(true)
       s.step(false)
       s.play('unlock')
+      s.play('locked')
       s.play('door')
       s.play('spray', 'spray')
       s.play('empty', 'spray')
@@ -260,6 +263,14 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
     'traversal has both a latch and an opening sound')
   assert.ok(result.shots.unlock[1].energy > result.shots.unlock[0].energy * 3)
   assert.ok(result.shots.door[0].energy > result.shots.door[1].energy * 3)
+  const locked = result.shots.locked[0]
+  const [press, impact, rattle, spring, release] = locked.tenths
+  assert.ok(press > .01 && impact > press * 3 && rattle > .01 && spring > .01 && release > .001,
+    'locked handle hits the bolt, rattles and springs back')
+  assert.ok(locked.brightness < result.shots.unlock[1].brightness / 2,
+    'blocked lever has a duller impact than a successful unlock')
+  assert.ok(locked.tenths.slice(5).every(power => power < locked.energy * 1e-12),
+    'locked handle falls silent after its short return')
   const spray = result.shots.spray[0]
   assert.ok(spray.bands.slice(0, 3).every(value => value > .01), 'single spray lasts one stroke')
   assert.ok(faded(spray), 'single spray fades by 230 ms')
