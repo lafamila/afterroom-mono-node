@@ -18,7 +18,6 @@ const paths = {
   copy: 'M9 9h12v12H9z M15 5V3H3v12h2',
   shuffle: 'M3 6h3c5 0 7 12 12 12h3m-3-3 3 3-3 3 M3 18h3q2 0 4-3m4-6q2-3 4-3h3m-3-3 3 3-3 3',
   mail: 'M2 5h20v14H2z M2 5l10 8L22 5',
-  menu: 'M5 6h14M5 12h14M5 18h14',
 }
 const icon = (name) => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + paths[name] + '"/></svg>'
 const escape = (value) => String(value).replace(/[&<>"']/g, (ch) => '&#' + ch.charCodeAt(0) + ';')
@@ -51,7 +50,6 @@ $('close').innerHTML = icon('close')
 $('copy').innerHTML = icon('copy') + '코드 복사'
 $('friends').innerHTML = icon('plus') + '친구 초대'
 $('random').innerHTML = icon('shuffle')
-$('pause').innerHTML = icon('menu')
 $('close').onclick = close
 dialog.oncancel = (e) => {
   e.preventDefault()
@@ -170,7 +168,7 @@ function help() {
     `
     <p><strong>모두가 마지막 방에 모이면 탈출합니다.</strong></p>
     <p>WASD 이동 · Shift 달리기 · 마우스 시점<br>E 사용 · F 들기 · Q 놓기 · R 소지품<br>Enter 채팅 · Esc 메뉴</p>
-    <p>모바일에서는 왼쪽 스틱으로 이동하고 오른쪽 화면을 드래그해 둘러보세요.</p>`,
+    <p>모바일에서는 스틱으로 이동하고 화면을 밀어 둘러보세요. 손에 든 물건을 눌러 사용하고, 두 손가락으로 화면을 탭해 메뉴를 여세요.</p>`,
   )
 }
 $('guide').onclick = help

@@ -1,4 +1,5 @@
 import { clamp, distance, kinds, reachable, speed, walk } from './rules.mjs'
+import { createSprayer } from './spray.mjs'
 import { createScene } from './scene.mjs'
 
 function clock(ms) {
@@ -13,6 +14,22 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
   const touch = matchMedia('(pointer:coarse),(max-width:760px)')
   const keys = new Set()
   const camera = { x: 0, z: 0, y: 1.59, yaw: 0, pitch: 0, held: null }
+  const spray = createSprayer(canvas, camera, audio, send)
+  let aiming = false,
+    drawing = false
+  function endStroke() {
+    drawing = false
+    spray.lift()
+  }
+  function setAim(enabled) {
+    endStroke()
+    aiming = enabled
+    canvas.classList.toggle('painting', enabled)
+    if (enabled && document.pointerLockElement === canvas) {
+      captured = false
+      document.exitPointerLock()
+    }
+  }
   let game,
     lobby,
     scene,
@@ -37,6 +54,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     eventId = 0
   const active = () => game && !game.result && !dialog.open && chat.hidden && !transit
   function clear() {
+    endStroke()
     keys.clear()
     stickX = stickY = 0
     stick = drag = null
@@ -45,6 +63,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
   window.addEventListener('blur', clear)
   function stop() {
     cancelAnimationFrame(frame)
+    setAim(false)
     document.exitPointerLock?.()
     audio.ambience(null)
     chat.hidden = true
@@ -58,11 +77,11 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     lobby = state.lobby
     offset = state.now - Date.now()
     const fresh = game?.started !== g.started
-    if (fresh || game.room.id !== g.room.id || game.room.past !== g.room.past) {
+    if (fresh || game.room.id !== g.room.id) {
       Object.assign(camera, g.me, { pitch: 0 })
       dx = dz = 0
       target = null
-      $('hint').textContent = ''
+      promptActions('hint', [])
       clear()
       if (fresh) {
         cancelAnimationFrame(frame)
@@ -100,15 +119,18 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
         memo.dataset.text = original.text
       }
     }
+    if (fresh || game.me.held?.id !== g.me.held?.id) setAim(g.me.held?.kind === 'spray')
     camera.held = g.me.held
     game = g
     $('room').hidden = !g.room.goal
-    $('era').textContent = g.room.past ? '과거' : '현재'
-    $('held').textContent = camera.held
-      ? touch.matches
-        ? describe(camera.held)
-        : '[R] ' + describe(camera.held) + '  ·  [Q] 놓기'
-      : ''
+    $('drop').hidden = !camera.held
+    const heldActions = []
+    if (camera.held && !touch.matches) {
+      const label = useLabel(camera.held)
+      if (label) heldActions.push(['R', label])
+      heldActions.push(['Q', '내려놓기'])
+    }
+    promptActions('held', heldActions)
     $('chats').innerHTML = g.chat
       .map(
         (m) => '<div data-until="' + m.until + '"><b>' + escape(m.name) + '</b>' + escape(m.text) + '</div>',
@@ -148,8 +170,32 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     }
   }
 
-  function describe(o) {
-    return kinds[o.kind].name + (kinds[o.kind].switchable ? (o.on ? ' · 켜짐' : ' · 꺼짐') : '')
+  function useLabel(item) {
+    if (!item.kind) return '문 열기'
+    if (item.kind === 'spray' && camera.held?.id === item.id) return aiming ? '둘러보기' : '그리기'
+    const kind = kinds[item.kind]
+    if (kind.writable) return '읽기'
+    if (kind.switchable) return '전원'
+    return ''
+  }
+
+  // Only fixed input bindings and action labels are rendered here.
+  function promptActions(id, actions) {
+    const el = $(id)
+    const signature = (touch.matches ? 'touch' : 'keys') + actions.join()
+    if (el.dataset.prompt === signature) return
+    el.dataset.prompt = signature
+    el.innerHTML = actions
+      .map(([key, label]) =>
+        touch.matches
+          ? '<button data-key="Key' + key + '">' + label + '</button>'
+          : '<span><kbd>' + key + '</kbd>' + label + '</span>',
+      )
+      .join('')
+  }
+  $('hint').onclick = (e) => {
+    const key = e.target.closest('button')?.dataset.key
+    if (key) interact(key)
   }
 
   function focus() {
@@ -168,19 +214,13 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
       }
     }
     target = found
-    let label = ''
+    const actions = []
     if (found) {
-      const kind = kinds[found.kind]
-      if (!kind) label = '[E] 문 열기'
-      else
-        label =
-          (kind.height < 0.6 && camera.pitch > -0.4 ? '↓ 바닥 · ' : '') +
-          describe(found) +
-          (kind.writable ? '　[E] 읽기' : kind.switchable ? '　[E] 전원' : '') +
-          (kind.portable && !camera.held ? '　[F] 들기' : '')
-    } else if (game.room.goal) label = '동료를 기다리세요 · ' + game.reached + '/' + lobby.players.length
-    if (touch.matches) label = label.replaceAll('[E] ', '사용 · ').replaceAll('[F] ', '')
-    if ($('hint').textContent !== label) $('hint').textContent = label
+      const use = useLabel(found)
+      if (use) actions.push(['E', use])
+      if (kinds[found.kind]?.portable && !camera.held) actions.push(['F', '들기'])
+    }
+    promptActions('hint', actions)
   }
 
   async function flush() {
@@ -245,7 +285,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     if ($('progress').textContent !== progress) $('progress').textContent = progress
     for (const el of $('chats').children) if (+el.dataset.until <= now) el.hidden = true
     if (scene) {
-      scene.draw(game.room, camera, game.objects, game.players, time / 1000)
+      scene.draw(spray.preview(game.room), camera, game.objects, game.players, time / 1000)
       audio.ambience(game.room, game.objects, camera)
     }
   }
@@ -264,7 +304,13 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     $('mute').onclick = () => ($('mute').textContent = sound(true))
     $('quit').onclick = () => send('leave')
   }
-  $('pause').onclick = pause
+  // Browsers may consume Escape when releasing a captured mouse.
+  let captured = false
+  document.addEventListener('pointerlockchange', () => {
+    const wasCaptured = captured
+    captured = document.pointerLockElement === canvas
+    if (wasCaptured && !captured && active()) pause()
+  })
   function beginChat() {
     clear()
     document.exitPointerLock?.()
@@ -286,9 +332,22 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     const item = code === 'KeyR' || code === 'KeyQ' ? camera.held : target
     if (!item) return toast('대상에 가까이 다가가세요.')
     const kind = kinds[item.kind]
-    if (code === 'KeyR' && item.kind === 'chair') return toast('Q 또는 놓기 버튼으로 의자를 내려놓으세요.')
+    endStroke()
+    if (code === 'KeyR' && item.kind === 'spray') {
+      setAim(!aiming)
+      return
+    }
+    if (code === 'KeyF' && (!kind?.portable || camera.held)) return
+    if ((code === 'KeyE' || code === 'KeyR') && !useLabel(item)) return
+    if (item.locked) return
     if (kind?.writable && code !== 'KeyF' && code !== 'KeyQ') {
       clear()
+      transit = true
+      if (pending) await pending
+      await flush()
+      const next = await send('read', { id: item.id })
+      transit = false
+      if (!next?.game || game.result) return
       open(
         kind.name,
         '<form id="memo"><label>남겨진 메시지<textarea maxlength="240" placeholder="다른 탐사원에게 메시지를 남기세요.">' +
@@ -344,19 +403,51 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     camera.pitch = clamp(camera.pitch + pitch, -1.4, 1.4)
     turn = true
   }
+  let tap, lastX, lastY
+  const onHeld = (e) =>
+    camera.held &&
+    Math.abs(e.clientX / canvas.clientWidth - 0.75) < 0.15 &&
+    e.clientY > canvas.clientHeight * 0.68
+  canvas.oncontextmenu = (e) => e.preventDefault()
   canvas.onpointerdown = (e) => {
     if (!active()) return
-    if (e.pointerType === 'mouse' && canvas.requestPointerLock) canvas.requestPointerLock()?.catch(() => {})
+    if (e.pointerType === 'touch' && drag != null) {
+      tap = null
+      pause()
+      return
+    }
+    lastX = e.clientX
+    lastY = e.clientY
+    if (touch.matches) tap = { x: lastX, y: lastY }
     drag = e.pointerId
     canvas.setPointerCapture(e.pointerId)
+    if (aiming && e.button === 0 && !(touch.matches && onHeld(e))) {
+      flush()
+      drawing = spray.sample(game, lastX, lastY)
+    }
+    if (e.pointerType === 'mouse' && !aiming && canvas.requestPointerLock)
+      canvas.requestPointerLock()?.catch(() => {})
   }
-  canvas.onpointerup = canvas.onpointercancel = () => (drag = null)
+  canvas.onpointercancel = () => {
+    drag = tap = null
+    endStroke()
+  }
+  canvas.onpointerup = (e) => {
+    if (e.pointerId !== drag) return
+    drag = null
+    if (drawing) endStroke()
+    else if (tap && onHeld(e) && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 12) interact('KeyR')
+    tap = null
+  }
   document.addEventListener('mousemove', (e) => {
     if (active() && document.pointerLockElement === canvas) look(e.movementX * 0.0025, -e.movementY * 0.0025)
   })
   canvas.onpointermove = (e) => {
-    if (active() && e.pointerId === drag && !document.pointerLockElement)
-      look(e.movementX * 0.006, -e.movementY * 0.006)
+    if (!active() || e.pointerId !== drag || document.pointerLockElement) return
+    if (drawing) spray.sample(game, e.clientX, e.clientY)
+    else look((e.clientX - lastX) * 0.006, (lastY - e.clientY) * 0.006)
+    lastX = e.clientX
+    lastY = e.clientY
   }
   const pad = $('stick')
   pad.onpointerdown = (e) => {
@@ -375,17 +466,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     pad.firstElementChild.style.transform = 'translate(' + stickX * 36 + 'px,' + stickY * 36 + 'px)'
   }
   pad.onpointerup = pad.onpointercancel = clear
-  for (const [key, name] of Object.entries({
-    Enter: '채팅',
-    KeyF: '들기',
-    KeyQ: '놓기',
-    KeyE: '사용',
-    KeyR: '소지품',
-  })) {
-    const btn = document.createElement('button')
-    btn.textContent = name
-    btn.onclick = () => interact(key)
-    $('touchActions').append(btn)
-  }
+  $('touchChat').onclick = () => interact('Enter')
+  $('drop').onclick = () => interact('KeyQ')
   return { update, stop }
 }
