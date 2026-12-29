@@ -54,6 +54,7 @@ npm run lint
 npm run typecheck
 npm test
 npm run test:browser
+npm run test:doors
 npm run test:spray
 npm run test:tutorial-spray
 npm run test:kit
