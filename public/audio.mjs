@@ -29,6 +29,31 @@ function telephoneBell(ctx) {
   return buffer
 }
 
+// A wind-up clock rattles in long, rapid bursts. Both sides of a door use
+// the same hammer strikes, with a low-pass filter on the far side.
+function alarmClock(ctx) {
+  const rate = ctx.sampleRate
+  const buffer = ctx.createBuffer(1, rate, rate)
+  const output = buffer.getChannelData(0)
+  for (const [side, hz] of [1510, 1727].entries()) {
+    const bell = new Float32Array(Math.floor(rate * .24))
+    for (let i = 0; i < bell.length; i++) {
+      const t = i / rate, phase = 2 * Math.PI * hz * t
+      const ring = .55 * Math.sin(phase) + .17 * Math.sin(phase * 1.026)
+      const edge = .27 * Math.sin(phase * 2.42) + .16 * Math.sin(phase * 3.55)
+      const spring = .29 * Math.sin(phase * .39) + .4 * (Math.random() * 2 - 1)
+      bell[i] = Math.min(1, t * 2600) * (ring * Math.exp(-22 * t)
+        + edge * Math.exp(-30 * t) + spring * Math.exp(-109 * t))
+    }
+    for (let hit = side; hit < 20; hit += 2) {
+      const offset = Math.round(hit * .036 * rate)
+      const force = hit % 4 ? .8 * jitter() : 1
+      for (let i = 0; i < bell.length; i++) output[offset + i] += bell[i] * force
+    }
+  }
+  return buffer
+}
+
 function position(source, camera) {
   const dx = (source.x ?? 0) - camera.x, dz = (source.z ?? 0) - camera.z
   const distance = Math.hypot(dx, dz)
@@ -41,7 +66,6 @@ export class Foley {
   foot = 1
   nextStep = 0
   nextMix = 0
-  nextTick = 0
 
   unlock() {
     const Context = globalThis.AudioContext || globalThis.webkitAudioContext
@@ -80,12 +104,17 @@ export class Foley {
     for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1
     this.beds = null
     this.bell = this.bellBuffer = this.answered = null
-    this.nextStep = this.nextTick = this.nextMix = 0
+    this.alarm = this.doorAlarm = this.alarmBuffer = null
+    this.nextStep = this.nextMix = 0
   }
 
   setMuted(muted) {
     this.muted = !!muted
-    if (muted) this.stopBell()
+    if (muted) {
+      this.stopLoop('bell')
+      this.stopLoop('alarm')
+      this.stopLoop('doorAlarm')
+    }
     if (this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : .78, this.ctx.currentTime, .008)
   }
 
@@ -93,28 +122,35 @@ export class Foley {
     if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close?.().catch(() => {})
     this.ctx = this.master = this.direct = this.bus = this.noise = this.beds = null
     this.bell = this.bellBuffer = this.answered = null
+    this.alarm = this.doorAlarm = this.alarmBuffer = null
   }
 
-  stopBell() {
-    if (!this.bell) return
+  stopLoop(name) {
+    if (!this[name]) return
     const now = this.ctx.currentTime
-    this.bell.level.setTargetAtTime(0, now, .001)
-    this.bell.source.stop(now + .006)
-    this.bell = null
+    this[name].level.setTargetAtTime(0, now, .001)
+    this[name].source.stop(now + .006)
+    this[name] = null
   }
 
   // Narrow-band filtered noise, or a mechanical resonance with a pitch sweep.
   voice(wave, hz, pan, at, gain, duration, endHz, hold = 0) {
     const ctx = this.ctx
-    const source = wave === 'noise' || wave === 'bell' ? ctx.createBufferSource() : ctx.createOscillator()
+    const loop = wave === 'bell' || wave === 'alarm' || wave === 'doorAlarm'
+    const source = wave === 'noise' || loop ? ctx.createBufferSource() : ctx.createOscillator()
     const channel = ctx.createStereoPanner()
     const envelope = ctx.createGain()
     channel.pan.value = pan
-    envelope.connect(channel).connect(wave === 'bell' ? this.direct : this.bus)
-    if (wave === 'bell') {
-      source.buffer = this.bellBuffer ??= telephoneBell(ctx)
+    envelope.connect(channel).connect(loop ? this.direct : this.bus)
+    if (loop) {
+      source.buffer = wave === 'bell' ? (this.bellBuffer ??= telephoneBell(ctx)) : (this.alarmBuffer ??= alarmClock(ctx))
       source.loop = true
-      source.connect(envelope)
+      if (wave === 'doorAlarm') {
+        const door = ctx.createBiquadFilter()
+        door.type = 'lowpass'
+        door.frequency.value = 1120
+        source.connect(door).connect(envelope)
+      } else source.connect(envelope)
       source.start(at)
     } else if (wave === 'noise') {
       source.buffer = this.noise
@@ -156,7 +192,7 @@ export class Foley {
     const ctx = this.ctx
     if (event === 'answer' && this.bell) {
       this.answered = this.bell.key
-      this.stopBell()
+      this.stopLoop('bell')
     }
     volume = clamp(volume, 0, 1)
     if (!ctx || ctx.state !== 'running' || this.muted || !volume) return
@@ -319,20 +355,45 @@ export class Foley {
         air(0, 410, .57, .62)
         tone(.016, 188, 31, 1.6, .21, 'triangle')
         break
-      case 'tick':
-        click(0, 3400)
+    }
+  }
+
+  mixAlarms(room, camera) {
+    // Server projections include carried and stowed clocks. Ignore raw object
+    // flags, which could otherwise reveal a clock from the wrong room.
+    let alarm, doorAlarm
+    if (room && camera && !this.muted && this.ctx.state === 'running') {
+      for (const source of room.alarms ?? []) {
+        const pos = position(source, camera)
+        if (source.throughDoor) {
+          if (pos.distance < (doorAlarm?.distance ?? 2.5)) doorAlarm = pos
+        } else if (pos.distance < (alarm?.distance ?? Infinity)) alarm = pos
+      }
+    }
+    const now = this.ctx.currentTime
+    for (const name of ['alarm', 'doorAlarm']) {
+      const pos = name === 'alarm' ? alarm : doorAlarm
+      if (!pos || this[name]?.room !== room.id) this.stopLoop(name)
+      if (!pos || (this[name] && now < this.nextMix)) continue
+      const { distance, pan } = pos
+      this[name] ??= { room: room.id, ...this.voice(name, 0, pan, now) }
+      const gain = name === 'alarm' ? .34 + .18 / (1 + .06 * distance ** 2)
+        : .2 * (1 - distance / 2.5)
+      this[name].level.setTargetAtTime(gain, now, .018)
+      this[name].pan.setTargetAtTime(pan, now, .037)
     }
   }
 
   ambience(room, objects = [], camera) {
     const ctx = this.ctx
     if (!ctx) return
+    this.mixAlarms(room, camera)
     // Check pickup and room changes before throttling the spatial mix. The
     // server can send one last ringing snapshot after the local answer click.
     const phone = room && camera && objects.find(obj => obj.kind === 'phone' && obj.ringing)
     const key = phone && `${room.id}:${phone.id}`
     if (this.answered !== key) this.answered = null
-    if (this.bell && this.bell.key !== key) this.stopBell()
+    if (this.bell && this.bell.key !== key) this.stopLoop('bell')
     if (ctx.state !== 'running') return
     const now = ctx.currentTime
     if (!room || !camera || this.muted) {
@@ -369,7 +430,7 @@ export class Foley {
     mix(this.beds.air, room.goal ? .034 : .083)
     // Mix the nearest powered device of each kind. Limiting the number of
     // continuous sources keeps moving dozens of props into one room cheap.
-    for (const [kind, level] of Object.entries({radio:.13, fridge:.06, lamp:.014, clock:.26})) {
+    for (const [kind, level] of Object.entries({radio:.13, fridge:.06, lamp:.014})) {
       let distance = Infinity, pan = 0
       if (camera.held?.kind === kind && camera.held.on) {
         distance = .4
@@ -384,11 +445,7 @@ export class Foley {
         }
       }
       const gain = level / (1 + .18 * distance ** 2)
-      if (kind !== 'clock') mix(this.beds[kind], gain, pan)
-      else if (gain && now >= this.nextTick) {
-        this.play('tick', kind, pan, gain)
-        this.nextTick = now + 1
-      }
+      mix(this.beds[kind], gain, pan)
     }
   }
 }

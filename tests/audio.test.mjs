@@ -64,6 +64,33 @@ test('a ringing snapshot cannot restart an answered phone before the server ackn
   assert.deepEqual(calls, ['ring', 'stop', 'ring', 'stop'])
 })
 
+test('only server-projected clock alarms play, including carried clocks and sources behind doors', () => {
+  const sound = new Foley()
+  const param = { setTargetAtTime() {} }
+  const calls = []
+  sound.ctx = { state: 'running', currentTime: 0 }
+  sound.master = { gain: param }
+  sound.voice = wave => {
+    calls.push(wave)
+    return { level: param, pan: param, source: { stop() { calls.push('stop ' + wave) } } }
+  }
+  const held = { kind: 'clock', on: true, x: 0, z: 0 }
+  const mix = alarms => sound.ambience({id: 1, alarms}, [held], {x: 0, z: 0, held})
+  mix([])
+  assert.ok(!calls.includes('alarm') && !calls.includes('doorAlarm'))
+  calls.length = 0
+  const clock = {x: 12, z: 0, throughDoor: false}
+  const door = {x: 1, z: 0, throughDoor: true}
+  mix([clock, door])
+  mix([clock, clock, door, door])
+  assert.deepEqual(calls, ['alarm', 'doorAlarm'])
+  mix([{...door, x: 2.5}])
+  assert.deepEqual(calls.slice(2), ['stop alarm', 'stop doorAlarm'])
+  mix([door])
+  sound.setMuted(true)
+  assert.deepEqual(calls.slice(4), ['doorAlarm', 'stop doorAlarm'])
+})
+
 // Uses an existing local Playwright installation. No browser dependency in production.
 const driver = process.env.PLAYWRIGHT_CORE_PATH
 if (driver) test('Chromium renders distinct impacts, spatial audio and silence', async t => {
@@ -98,18 +125,19 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       const buffer = await ctx.startRendering()
       return [0, 1].map(channel => {
         const data = buffer.getChannelData(channel)
-        let peak = 0, energy = 0
+        let peak = 0, energy = 0, changes = 0
         const bands = [0, 0, 0, 0]
         const tenths = Array(seconds * 10).fill(0)
         for (let i = 0; i < data.length; i++) {
           const value = data[i]
           peak = Math.max(peak, Math.abs(value))
           energy += value * value
+          if (i) changes += (value - data[i-1]) ** 2
           const time = i / buffer.sampleRate
           bands[time < .04 ? 0 : time < .076 ? 1 : time < .23 ? 2 : 3] += value * value
           tenths[Math.floor(time * 10)] += value * value
         }
-        return { peak, energy, bands, tenths }
+        return { peak, energy, bands, tenths, brightness: changes / (energy || 1) }
       })
     }
     const shots = {}
@@ -152,6 +180,28 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       s.ambience({ past }, [], { x: 0, z: 0, yaw: 0 })
     })
     const presentHum = await hum(false), pastHum = await hum(true)
+    const alarm = (x, throughDoor, action) => render(s => {
+      const camera = { x: 0, z: 0, yaw: 0 }
+      const mix = (id, alarms) => s.ambience({id, alarms}, [], camera)
+      mix(1, [{ x, z: 0, throughDoor }])
+      advance(s.ctx, .027)
+      if (action === 'leave') s.ambience(null)
+      if (action === 'change') mix(2, [])
+      if (action === 'mute') s.setMuted(true)
+      if (action === 'off') mix(1, [])
+      if (action === 'away') mix(1, [{x: 3, z: 0, throughDoor: true}])
+    }, action === 'loop' ? 2 : 1)
+    const alarms = {
+      room: await alarm(1, false), far: await alarm(15, false), repeat: await alarm(1, false, 'loop'),
+      door: await alarm(1, true), left: await alarm(-1, true), back: await alarm(1.9, true),
+      edge: await alarm(2.5, true), away: await alarm(1, true, 'away'),
+      off: await alarm(1, false, 'off'), change: await alarm(1, false, 'change'),
+      mute: await alarm(1, false, 'mute'), leave: await alarm(1, false, 'leave'),
+      hidden: await render(s => {
+        const clock = {kind: 'clock', on: true, x: 0, z: 0}
+        s.ambience({}, [clock], {x: 0, z: 0, held: clock})
+      }),
+    }
     const bells = {}
     for (const action of ['ring', 'off', 'leave', 'change', 'mute', 'answer', 'again']) {
       bells[action] = await render(s => {
@@ -193,7 +243,7 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
       s.play('empty', 'spray')
       for (const event of actions) s.play(event)
     })
-    return { shots, left, right, held, empty, quiet, presentHum, pastHum, bells }
+    return { shots, left, right, held, empty, quiet, presentHum, pastHum, bells, alarms }
   }, { url: 'data:text/javascript;base64,' + source, actions })
   for (const [name, channels] of Object.entries(result.shots)) {
     for (const { peak, energy } of channels) {
@@ -219,6 +269,22 @@ if (driver) test('Chromium renders distinct impacts, spatial audio and silence',
   assert.deepEqual(result.shots.emptyCan, result.shots.emptyWithoutNoise, 'empty nozzle has no spray hiss')
   assert.ok(result.shots.stroke[0].bands[3] > .01, 'continued drawing sustains the hiss')
   assert.deepEqual(result.pastHum, result.presentHum, 'ambient sound does not reveal the era')
+  const alarms = result.alarms
+  const far = alarms.far[1], door = alarms.door[1]
+  assert.ok(alarms.room[1].peak < 1 && far.energy > alarms.room[1].energy * .4)
+  assert.ok(far.energy > door.energy * 8 && door.energy > result.empty[1].energy * 2,
+    'alarm remains strong across a room and faint but audible beside a connected door')
+  // First differences emphasize high frequencies, independent of signal level.
+  assert.ok(door.brightness < far.brightness / 2, 'door filters the sharp upper partials')
+  assert.ok(door.energy > alarms.door[0].energy * 2 && alarms.left[0].energy > alarms.left[1].energy * 2)
+  assert.ok(door.energy > alarms.back[1].energy && alarms.back[1].energy > alarms.edge[1].energy)
+  assert.deepEqual(alarms.edge, result.empty, 'no doorway sound at 2.5 metres')
+  assert.deepEqual(alarms.hidden, result.empty, 'raw clock flags cannot produce sound')
+  const cycle = alarms.repeat[1].tenths
+  assert.ok(cycle[4] > cycle[9] * 8 && cycle[14] > cycle[9] * 8, 'alarm repeats after a short pause')
+  for (const event of ['away', 'off', 'change', 'mute', 'leave']) {
+    assert.ok(alarms[event][1].tenths[4] < result.empty[1].tenths[4] * 1.3, 'alarm stopped on ' + event)
+  }
   assert.ok(faded(result.shots.drawTick[0]) && result.shots.drawWin[0].bands[3] > .01)
   assert.ok(result.shots.draw[0].tenths[8] > .01 && result.shots.push[0].tenths[2] > .01)
   const ring = result.bells.ring[1].tenths
