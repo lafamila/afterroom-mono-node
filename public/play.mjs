@@ -1,4 +1,4 @@
-import { clamp, distance, kinds, number, reachable, speed, walk } from './rules.mjs'
+import { clamp, distance, kinds, reachable, speed, walk } from './rules.mjs'
 import { createScene } from './scene.mjs'
 
 function clock(ms) {
@@ -84,11 +84,6 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
         }
         last = performance.now()
         frame = requestAnimationFrame(draw)
-        toast(
-          touch.matches
-            ? '단서 버튼으로 내 경로를 확인하세요.'
-            : 'Tab으로 내 단서를 확인하세요. 화면을 누르면 시점이 고정됩니다.',
-        )
       }
     }
     const finish = g.result && (fresh || !game?.result || (host && !$('again')))
@@ -107,7 +102,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     }
     camera.held = g.me.held
     game = g
-    $('room').textContent = g.room.goal ? 'EXIT' : 'ROOM ' + number(g.room.id)
+    $('room').hidden = !g.room.goal
     $('era').textContent = g.room.past ? '과거' : '현재'
     $('held').textContent = camera.held
       ? touch.matches
@@ -176,7 +171,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     let label = ''
     if (found) {
       const kind = kinds[found.kind]
-      if (!kind) label = '[E] ' + found.label + ' · ' + (game.room.goal ? '시작 방으로 돌아가기' : '문 열기')
+      if (!kind) label = '[E] 문 열기'
       else
         label =
           (kind.height < 0.6 && camera.pitch > -0.4 ? '↓ 바닥 · ' : '') +
@@ -255,29 +250,6 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     }
   }
 
-  function clues() {
-    clear()
-    open(
-      '내 경로 단서',
-      '<p>동료와 단서를 맞춰 보세요. 전원이 켜진 라디오는 문의 연결을 바꿉니다.</p>' +
-        game.clues
-          .map(
-            (c) =>
-              '<div class="person"><b>ROOM ' +
-              number(c.room) +
-              '</b><small>' +
-              c.label +
-              '번 문</small></div>',
-          )
-          .join('') +
-        '<p><strong>최근 이동</strong><br>' +
-        (game.trail
-          .slice(-8)
-          .map((t) => number(t.from) + ' · ' + t.label + ' → ' + number(t.to) + (t.past ? ' 과거' : ' 현재'))
-          .join('<br>') || '아직 이동한 기록이 없습니다.') +
-        '</p>',
-    )
-  }
   function pause() {
     if (!game || game.result) return
     clear()
@@ -310,7 +282,6 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
   async function interact(code) {
     if (!active()) return
     if (code === 'Enter') return beginChat()
-    if (code === 'Tab') return clues()
     if (code === 'Escape') return pause()
     const item = code === 'KeyR' || code === 'KeyQ' ? camera.held : target
     if (!item) return toast('대상에 가까이 다가가세요.')
@@ -350,22 +321,11 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     await flush()
     const next = await send(type, { id: item.id })
     transit = false
-    if (next) {
-      audio.play(type === 'toggle' ? (item.on ? 'toggleOff' : 'toggleOn') : type, item.kind)
-      if (type === 'toggle' && item.kind === 'radio' && !item.on)
-        toast('들고 문을 열면 다음 문으로 연결됩니다.')
-      if (type === 'toggle' && item.kind === 'clock' && !item.on) toast('들고 문을 열면 시간대가 반전됩니다.')
-    }
+    if (next) audio.play(type === 'toggle' ? (item.on ? 'toggleOff' : 'toggleOn') : type, item.kind)
   }
   document.addEventListener('keydown', (e) => {
     if (!game || e.isComposing) return
-    if (dialog.open) {
-      if (e.code === 'Tab' && !e.repeat && !dialog.querySelector('input,textarea')) {
-        e.preventDefault()
-        close()
-      }
-      return
-    }
+    if (dialog.open) return
     if (!chat.hidden) {
       if (e.code === 'Escape') {
         chat.hidden = true
@@ -373,7 +333,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
       }
       return
     }
-    if (['Enter', 'Escape', 'Tab', 'KeyE', 'KeyF', 'KeyR', 'KeyQ'].includes(e.code)) {
+    if (['Enter', 'Escape', 'KeyE', 'KeyF', 'KeyR', 'KeyQ'].includes(e.code)) {
       e.preventDefault()
       if (!e.repeat) interact(e.code)
     } else keys.add(e.code)
@@ -416,7 +376,6 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
   }
   pad.onpointerup = pad.onpointercancel = clear
   for (const [key, name] of Object.entries({
-    Tab: '단서',
     Enter: '채팅',
     KeyF: '들기',
     KeyQ: '놓기',

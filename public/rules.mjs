@@ -9,7 +9,6 @@ export const kinds = {
   cabinet: {name:'서류함', radius:.55, height:1.4, writable:true}
 }
 export const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)
-export const number = id => String(id+1).padStart(2,'0')
 export const clamp = (x,min,max) => Math.max(min,Math.min(max,x))
 export const speed = run => run ? 5.4 : 2.85
 

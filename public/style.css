@@ -642,6 +642,9 @@ kbd {
     grid-template-columns: repeat(2, 1fr);
     gap: 6px;
   }
+  #touchActions button:first-child {
+    grid-column: 1 / -1;
+  }
   #touchActions button {
     border: 1px solid #fff6;
     border-radius: 5px;

@@ -28,28 +28,20 @@ async function cross(p) {
   await p.keyboard.down('w')
   try {
     await p.waitForFunction(() => document.getElementById('hint').textContent.includes('문 열기'))
+    assert.match(await p.innerText('#hint'), /^(?:\[E\]|사용 ·) 문 열기$/)
   } finally {
     await p.keyboard.up('w')
     await p.keyboard.up('Shift')
   }
   const from = (await state(p)).game.room.id
+  const response = p.waitForResponse(
+    (r) => r.url() === base + '/api/action' && r.request().postDataJSON()?.type === 'door',
+  )
   await p.keyboard.press('e')
-  await p
-    .waitForFunction(
-      (old) => document.getElementById('room').textContent !== old,
-      'ROOM ' + String(from + 1).padStart(2, '0'),
-    )
-    .catch(async (error) => {
-      const { game } = await state(p)
-      console.error({
-        from,
-        me: game.me,
-        doors: game.room.doors,
-        hint: await p.innerText('#hint'),
-        notice: await p.innerText('#toast'),
-      })
-      throw error
-    })
+  const result = await response
+  assert.ok(result.ok(), await result.text())
+  assert.notEqual((await result.json()).game.room.id, from)
+  await p.waitForFunction(() => !document.getElementById('hint').textContent.includes('문 열기'))
 }
 
 try {
@@ -58,6 +50,7 @@ try {
   await shot(a, 'home')
   await shot(b, 'mobile')
   await a.click('#guide')
+  assert.doesNotMatch(await a.innerText('#content'), /시간대|라디오|자명종|단서|경로/)
   await a.keyboard.press('Escape')
   await a.click('#create')
   await a.fill('#seed', 'signal53')
@@ -78,25 +71,35 @@ try {
     const g = (await state(p)).game
     assert.equal(g.deadline, null)
     assert.equal(g.players.length, 1)
-    assert.deepEqual(
-      g.clues.map((c) => c.label),
-      ['A', 'A'],
-    )
+    assert.ok(!('clues' in g) && !('trail' in g))
+    assert.ok(g.room.doors.every((d) => !('label' in d)))
+    assert.ok(await p.isHidden('#room'))
   }
   await a.keyboard.press('Tab')
-  await a.waitForSelector('#dialog[open]')
-  await a.keyboard.press('Escape')
+  assert.ok(await a.isHidden('#dialog'))
   await a.keyboard.press('Enter')
-  await a.fill('#message', 'A로 이동 <test>')
+  await a.fill('#message', '앞으로 이동 <test>')
   await a.keyboard.press('Enter')
-  await b.getByText('A로 이동 <test>', { exact: false }).waitFor()
+  await b.getByText('앞으로 이동 <test>', { exact: false }).waitFor()
   await shot(b, 'touch')
   await shot(a, 'first')
-  for (let i = 0; i < 4; i++) await cross(a)
+  await cross(a)
+  await cross(b)
+  const original = '창문 옆에서 기다릴게'
+  await a.keyboard.press('Enter')
+  await a.fill('#message', original)
+  await a.keyboard.press('Enter')
+  await a.getByText(original, { exact: false }).waitFor()
+  await b.waitForFunction(() => /[░▒▓█]/.test(document.getElementById('chats').innerText))
+  assert.ok(!(await b.innerText('#chats')).includes(original))
+  assert.ok(!JSON.stringify((await state(b)).game.chat).includes(original))
+  await shot(b, 'noise')
+  await shot(a, 'clean')
+  for (let i = 1; i < 4; i++) await cross(a)
   assert.equal((await state(a)).game.reached, 1)
   assert.equal((await state(b)).game.result, null)
   await shot(a, 'goal')
-  for (let i = 0; i < 4; i++) await cross(b)
+  for (let i = 1; i < 4; i++) await cross(b)
   for (const p of [a, b]) await p.getByText('전원 탈출 성공').waitFor()
   await shot(a, 'won')
   await a.click('#again')
@@ -119,14 +122,10 @@ try {
   await a.click('#memo button')
   await a.waitForSelector('#dialog', { state: 'hidden' })
   await a.keyboard.press('q')
-  await b.waitForFunction(
-    async () => {
-      const { game } = await fetch('/api/state').then((r) => r.json())
-      return game?.objects.some((o) => o.kind === 'notebook' && o.text === '기록 07 · <방>')
-    },
-    null,
-    { polling: 300 },
-  )
+  await a.waitForFunction(() => !document.getElementById('held').textContent)
+  const note = (await state(b)).game.objects.find((o) => o.kind === 'notebook' && o.text === '기록 07 · <방>')
+  assert.ok(note)
+  assert.notEqual(note.x, -1.9)
   await shot(a, 'notebook')
   await a.keyboard.press('Escape')
   await a.click('#quit')
@@ -135,7 +134,7 @@ try {
   await b.waitForSelector('#home:visible')
   assert.deepEqual(errors, [])
   console.log(
-    'Desktop + touch: joined, shared clues/chat, ran through 8 doors, escaped together, reset and replicated a carried notebook.',
+    'Desktop + touch: joined, verified unmarked doors and recipient-only static, ran through 8 doors, escaped together, reset and replicated a carried notebook.',
   )
 } finally {
   await browser.close()
