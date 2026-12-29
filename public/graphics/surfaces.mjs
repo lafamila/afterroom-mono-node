@@ -1,7 +1,7 @@
 // All repeatable materials are made locally. Multiplying a neutral base by the
 // room palette lets a seed change temperature without duplicating texture sets.
 export const Tiles = { paper: 0, carpet: 1, ceiling: 2, wood: 3, metal: 4, glass: 5, stripe: 6, vinyl: 7 }
-export const Signs = { A: 10, B: 11, C: 12, R: 13, room: 14, notice: 15, board: 16, names: 17 }
+export const TextLayer = { board: 10, names: 11 }
 
 export function randomFrom(seed) {
   let x = (seed | 0) || 109
@@ -157,61 +157,6 @@ function tile(ctx, type) {
   }
 }
 
-function plaque(ctx, label, room) {
-  const light = '#f7f3d8'
-  const dark = room.goal ? '#184d46' : '#23302d'
-  ctx.fillStyle = dark
-  ctx.fillRect(0, 0, 256, 256)
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.strokeStyle = light
-  ctx.fillStyle = light
-  ctx.lineWidth = 2
-  ctx.strokeRect(10, 10, 236, 236)
-  if (label === 'room') {
-    ctx.font = 'bold 22px monospace'
-    ctx.fillText('AFTERROOM', 128, 46)
-    ctx.fillRect(30, 69, 196, 2)
-    ctx.font = 'bold 102px monospace'
-    ctx.fillText(String(room.id + 1).padStart(2, '0'), 128, 153, 190)
-    ctx.font = 'bold 16px monospace'
-    ctx.fillText(room.goal ? 'ASSEMBLY' : 'SECTION', 128, 218)
-  } else if (label === 'notice') {
-    // The tall poster is printed on the same canvas and stretched in-world.
-    ctx.fillStyle = '#e8dfbf'
-    ctx.fillRect(0, 0, 256, 256)
-    ctx.fillStyle = '#a43724'
-    ctx.fillRect(11, 10, 234, 34)
-    ctx.font = 'bold 25px sans-serif'
-    ctx.fillStyle = light
-    ctx.fillText('NOTICE', 128, 28)
-    ctx.fillStyle = '#3d3731'
-    ctx.font = 'bold 22px sans-serif'
-    ctx.fillText('STAY TOGETHER', 128, 65, 215)
-    ctx.fillRect(20, 82, 216, 2)
-    for (const x of [76, 128, 180]) {
-      ctx.beginPath()
-      ctx.arc(x, 108, 12, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillRect(x - 13, 123, 26, 31)
-      for (const side of [-1, 1]) {
-        ctx.fillRect(x + side * 8 - 5, 153, 10, 23)
-        ctx.fillRect(x + side * 19 - 4, 123, 8, 27)
-      }
-    }
-    ctx.fillRect(20, 191, 216, 2)
-    ctx.font = 'bold 17px monospace'
-    ctx.fillText('CHECK EVERY DOOR', 128, 213)
-    ctx.font = '12px monospace'
-    ctx.fillText('FACILITIES  /  04', 128, 235)
-  } else {
-    ctx.font = 'bold 24px monospace'
-    ctx.fillText(label === 'R' ? 'RETURN' : 'DOOR', 128, 48)
-    ctx.font = 'bold 165px sans-serif'
-    ctx.fillText(label, 128, 150)
-  }
-}
-
 function sheet(size) {
   const element = document.createElement('canvas')
   element.width = element.height = size
@@ -240,7 +185,7 @@ export function createSurfaces(gl) {
     put(material, index)
   }
   gl.generateMipmap(target)
-  const signs = array(1, 256, 23)
+  const textAtlas = array(1, 256, 17)
   gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
   gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   const print = sheet(256)
@@ -252,18 +197,13 @@ export function createSurfaces(gl) {
     print.clearRect(0, 0, 256, 256)
     paint()
     gl.activeTexture(gl.TEXTURE1)
-    gl.bindTexture(target, signs)
-    put(print, layer - 10)
+    gl.bindTexture(target, textAtlas)
+    put(print, layer - TextLayer.board)
     dirty = true
   }
   return {
-    room(room) {
-      for (const name of ['A', 'B', 'C', 'R', 'room', 'notice']) {
-        update(Signs[name], room.id + '/' + room.goal, () => plaque(print, name, room))
-      }
-    },
     board(text) {
-      update(Signs.board, text, () => {
+      update(TextLayer.board, text, () => {
         print.fillStyle = '#faf3d5'
         print.font = 'bold 20px sans-serif'
         print.textAlign = 'left'
@@ -284,7 +224,7 @@ export function createSurfaces(gl) {
     },
     name(index, name) {
       if (index >= 16) return
-      update(Signs.names + index, name, () => {
+      update(TextLayer.names + index, name, () => {
         print.fillStyle = '#15211cdc'
         print.fillRect(0, 0, 256, 256)
         print.fillStyle = '#fffbd9'
@@ -298,13 +238,13 @@ export function createSurfaces(gl) {
     flush() {
       if (!dirty) return
       gl.activeTexture(gl.TEXTURE1)
-      gl.bindTexture(target, signs)
+      gl.bindTexture(target, textAtlas)
       gl.generateMipmap(target)
       dirty = false
     },
     dispose() {
       gl.deleteTexture(tiles)
-      gl.deleteTexture(signs)
+      gl.deleteTexture(textAtlas)
     },
   }
 }

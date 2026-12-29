@@ -1,3 +1,5 @@
+import { TextLayer } from './surfaces.mjs'
+
 // The shell is subdivided for per-vertex light evaluation. This keeps a room
 // with many lights inexpensive on mobile GPUs and avoids shadow-map passes.
 const vertex = `#version 300 es
@@ -61,15 +63,15 @@ void main() {
     light += vec3(.69,.49,.17);
   }
   if (state.y > .5) light = max(light,vec3(.86,.77,.68));
-  if (layer >= 10) light = max(light, vec3(.87,.83,.76));
-  if (layer >= 17) light = vec3(1.0);
+  if (layer >= ${TextLayer.board}) light = max(light, vec3(.87,.83,.76));
+  if (layer >= ${TextLayer.names}) light = vec3(1.0);
 }`
 
 const fragment = `#version 300 es
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray tiles;
-uniform sampler2DArray signs;
+uniform sampler2DArray textAtlas;
 uniform vec2 resolution;
 uniform float time;
 uniform bool past;
@@ -104,10 +106,10 @@ void main() {
     float jitter = .982 + .018 * sin(71. * time);
     color = mix(albedo, vec3(1.), .3) * 1.18 * ridges * jitter;
   } else if (layer != -2) {
-    if (layer >= 10) {
+    if (layer >= ${TextLayer.board}) {
       vec2 coordinates = uv;
-      if (layer >= 17) coordinates.y = .5 + (uv.y - .5) * .2;
-      vec4 label = texture(signs,vec3(coordinates,float(layer - 10)));
+      if (layer >= ${TextLayer.names}) coordinates.y = .5 + (uv.y - .5) * .2;
+      vec4 label = texture(textAtlas,vec3(coordinates,float(layer - ${TextLayer.board})));
       color *= label.rgb;
       opacity = label.a;
     } else if (layer >= 0) {
@@ -115,9 +117,9 @@ void main() {
     }
     color *= light;
     float peak = max(color.r, max(color.g, color.b));
-    if (peak > .81 && layer < 10) color *= (.81 + .19 * (1. - exp((.81 - peak) * 5.26))) / peak;
+    if (peak > .81 && layer < ${TextLayer.board}) color *= (.81 + .19 * (1. - exp((.81 - peak) * 5.26))) / peak;
   }
-  if (past && layer < 17) {
+  if (past && layer < ${TextLayer.names}) {
     vec3 cold = vec3(.73,.98,1.12) * color;
     color = mix(cold, vec3(dot(cold, vec3(.21,.72,.07))), .25);
   }
@@ -144,11 +146,11 @@ export function program(gl) {
   if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result))
   gl.useProgram(result)
   const locations = {}
-  for (const key of ['eye', 'view', 'lens', 'pose', 'state', 'count', 'lamps', 'hues', 'time', 'past', 'tiles', 'signs', 'resolution']) {
+  for (const key of ['eye', 'view', 'lens', 'pose', 'state', 'count', 'lamps', 'hues', 'time', 'past', 'tiles', 'textAtlas', 'resolution']) {
     locations[key] = gl.getUniformLocation(result, key)
   }
   gl.uniform1i(locations.tiles, 0)
-  gl.uniform1i(locations.signs, 1)
+  gl.uniform1i(locations.textAtlas, 1)
   return { locations, dispose() { gl.deleteProgram(result) } }
 }
 

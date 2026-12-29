@@ -1,4 +1,4 @@
-import { randomFrom, Signs, Tiles } from './surfaces.mjs'
+import { randomFrom, Tiles } from './surfaces.mjs'
 
 export const Material = { plain: -1, lit: -2, shadow: -3, glow: -4, beam: -5, diffuser: -6 }
 const { plain, lit, glow, beam, diffuser } = Material
@@ -89,8 +89,8 @@ const themes = [
   [0xdcece2, 0xb9d4c2, 0xd6e5df, 0x385754, 0xe1fff0, Tiles.stripe, Tiles.vinyl],
 ]
 
-function makeDoor(mesh, effects, door, style, room, lights) {
-  const { x, z, yaw, label } = door
+function makeDoor(mesh, effects, door, style, lights) {
+  const { x, z, yaw } = door
   const { box, face, point } = frame(mesh, x, z, yaw)
   const halo = frame(effects, x, z, yaw)
   const plate = rgb(0x24251c), brass = rgb(0xc9ae6a), steel = rgb(0xa9aaa0)
@@ -133,9 +133,6 @@ function makeDoor(mesh, effects, door, style, room, lights) {
     box(-.01, .99, .165, .99, .081, .082, steel)
     box(-.01, .19, .136, .98, .24, .019, steel, Tiles.metal)
   }
-  const plateHeight = style >= 3 ? 1.265 : 1.505
-  box(-.01, plateHeight, .15, .33, .33, .026, brass)
-  face(-.01, plateHeight, .165, .313, .313, [1.12, 1.12, 1.12], Signs[label] ?? Signs.A)
   if (style < 3) {
     box(.354, 1, .137, .087, .223, .029, trim)
     box(.354, 1.04, .178, .05, .05, .091, brass)
@@ -150,10 +147,6 @@ function makeDoor(mesh, effects, door, style, room, lights) {
   halo.face(w / 2 - seam / 2, h / 2, .133, .38, h + .2, scale(signal, .35), glow)
   halo.flat(w / 2 - .11, .008, 1.18, 1.08, 2.22, scale(signal, .77), beam)
   lights.push([...point(.02, lampY, .38), .52, ...signal])
-  if (label === 'A' || room.goal) {
-    box(.981, 1.63, .038, .398, .395, .069, plate)
-    face(.981, 1.63, .075, .38, .38, [1.03, 1.03, 1.03], Signs.room)
-  }
 }
 
 export function buildRoom(room) {
@@ -219,9 +212,6 @@ export function buildRoom(room) {
       box(.76, 2.35, .012, .78, .29, .045, rgb(0x554f40))
       for (let n = 0; n < 8; n++) box(.76, 2.23 + n * .034, .035, .748, .018, .038, rgb(0xb9b29e))
     }
-    if (length > 3.05 && free(-1.14, 1.42) && random() < .41) {
-      face(-1.14, 1.61, .009, .401, .576, [1, 1, 1], Signs.notice)
-    }
   }
 
   const fixtures = frame(mesh, 0, 0)
@@ -242,7 +232,7 @@ export function buildRoom(room) {
   }
   room.doors.forEach((door, index) => {
     const style = room.goal ? 4 : (index + (room.seed >>> 0) % 4) % 4
-    makeDoor(mesh, effects, door, style, room, lights)
+    makeDoor(mesh, effects, door, style, lights)
   })
   return { mesh, effects, lights }
 }

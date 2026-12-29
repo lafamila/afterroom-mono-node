@@ -1,5 +1,5 @@
 import { kinds } from './rules.mjs'
-import { createSurfaces, Signs } from './graphics/surfaces.mjs'
+import { createSurfaces, TextLayer } from './graphics/surfaces.mjs'
 import { buildRoom, Material, Mesh, rgb } from './graphics/architecture.mjs'
 import { program, upload } from './graphics/program.mjs'
 
@@ -43,12 +43,12 @@ export async function createScene(canvas) {
   }))
   const surfaces = createSurfaces(gl)
   meshes.shadow = upload(gl, flat(2.96, 2.12, Material.shadow))
-  meshes.chalk = upload(gl, panel(0, 1.30, .044, 1.58, .95, Signs.board))
+  meshes.chalk = upload(gl, panel(0, 1.30, .044, 1.58, .95, TextLayer.board))
   meshes.dial = upload(gl, panel(.11, .217, .118, .227, .046, Material.lit, 0xffbb43))
   meshes.pilot = upload(gl, panel(.222, 1.69, .392, .046, .017, Material.lit, 0xa6ff68))
   meshes.alarm = upload(gl, panel(0, .235, .084, .05, .015, Material.lit, 0xff4321))
   meshes.aura = upload(gl, panel(0, 1.52, 0, 1.9, 1.6, Material.glow, 0x79481d))
-  for (let i = 0; i < 16; i++) meshes['name' + i] = upload(gl, panel(0, 2, 0, 1.1, .22, Signs.names + i))
+  for (let i = 0; i < 16; i++) meshes['name' + i] = upload(gl, panel(0, 2, 0, 1.1, .22, TextLayer.names + i))
   await load
 
   gl.enable(gl.DEPTH_TEST)
@@ -93,7 +93,6 @@ export async function createScene(canvas) {
       shell = upload(gl, built.mesh)
       effects = upload(gl, built.effects)
       lights = built.lights
-      surfaces.room(room)
       motion.clear()
       current = key
     }
