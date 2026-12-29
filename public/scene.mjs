@@ -1,6 +1,7 @@
 import { kinds } from './rules.mjs'
+import { lensFor } from './walls.mjs'
 import { createSurfaces, TextLayer } from './graphics/surfaces.mjs'
-import { buildRoom, Material, Mesh, rgb } from './graphics/architecture.mjs'
+import { buildPaint, buildRoom, Material, Mesh, rgb, roomGeometryKey } from './graphics/architecture.mjs'
 import { program, upload } from './graphics/program.mjs'
 
 async function loadModel(name) {
@@ -30,7 +31,7 @@ function flat(w, d, layer) {
   return mesh
 }
 
-const carrySizes = { radio: .62, clock: .8, notebook: .93, chair: .38 }
+const carrySizes = { radio: .62, clock: .8, notebook: .93, chair: .38, spray: .85 }
 
 export async function createScene(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })
@@ -56,7 +57,7 @@ export async function createScene(canvas) {
   gl.clearColor(.12, .11, .07, 1)
   const lamps = new Float32Array(24 * 4), hues = new Float32Array(24 * 3)
   const motion = new Map()
-  let current, shell, effects, lights
+  let current, shell, effects, lights, paint, paintKey
 
   function pose(x = 0, y = 0, z = 0, yaw = 0, size = 1, carryMode = 0, on = false, stride = 0) {
     gl.uniform4f(u.pose, x, y, z, yaw)
@@ -85,7 +86,7 @@ export async function createScene(canvas) {
     }
     gl.viewport(0, 0, w, h)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-    const key = room.seed + ':' + room.id + ':' + room.goal
+    const key = roomGeometryKey(room)
     if (key !== current) {
       shell?.dispose()
       effects?.dispose()
@@ -96,19 +97,24 @@ export async function createScene(canvas) {
       motion.clear()
       current = key
     }
+    const nextPaint = key + ':' + (room.paintVersion ?? 0) + ':' + (room.paint?.length ?? 0)
+    if (nextPaint !== paintKey) {
+      paint?.dispose()
+      paint = room.paint?.length ? upload(gl, buildPaint(room)) : null
+      paintKey = nextPaint
+    }
     for (const item of objects) if (item.kind === 'board' && item.text) surfaces.board(item.text)
     players.forEach((p, i) => surfaces.name(i, p.name))
     surfaces.flush()
 
     const yaw = camera.yaw, pitch = camera.pitch ?? 0
     const s = Math.sin(yaw), c = Math.cos(yaw), sp = Math.sin(pitch), cp = Math.cos(pitch)
-    const lens = Math.min(1.5, 1.56 * w / h)
+    const lens = lensFor(w / h)
     gl.uniform2f(u.resolution, w, h)
     gl.uniform2f(u.lens, lens * h / w, lens)
     gl.uniform3f(u.eye, camera.x, camera.y ?? 1.62, camera.z)
     gl.uniformMatrix3fv(u.view, false, [c, -s * sp, s * cp, 0, cp, sp, s, c * sp, -c * cp])
     gl.uniform1f(u.time, timeSeconds)
-    gl.uniform1i(u.past, room.past ? 1 : 0)
     let count = 0
     function addLight(x, y, z, power, r, g, b) {
       if (count >= 24) return
@@ -131,6 +137,7 @@ export async function createScene(canvas) {
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
     gl.depthMask(false)
+    paint?.draw()
     for (const o of objects) {
       const size = kinds[o.kind].radius
       pose(o.x, 0, o.z, o.yaw, Math.max(.41, size * 1.97))
@@ -183,8 +190,10 @@ export async function createScene(canvas) {
       gl.clear(gl.DEPTH_BUFFER_BIT)
       const bob = Math.sin(timeSeconds * 1.55) * .006
       const note = camera.held.kind === 'notebook'
-      const x = w / h < 1 ? .5 : .58
-      pose(x * w / h / lens, (note ? -.748 : -.9) / lens + bob, -1, -.3, carrySizes[camera.held.kind], note ? 2 : 1)
+      const portrait = w < h
+      const x = portrait ? .47 : .58
+      const y = portrait ? (note ? -.66 : -.76) : note ? -.748 : camera.held.kind === 'spray' ? -1.055 : -.9
+      pose(x * w / h / lens, y / lens + bob, -1, -.3, carrySizes[camera.held.kind], note ? 2 : 1)
       object(camera.held)
     }
   }
@@ -194,6 +203,7 @@ export async function createScene(canvas) {
     dispose() {
       shell?.dispose()
       effects?.dispose()
+      paint?.dispose()
       for (const mesh of Object.values(meshes)) mesh.dispose()
       surfaces.dispose()
       shader.dispose()

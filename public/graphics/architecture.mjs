@@ -1,7 +1,8 @@
+import { partition, doorShape, wallHeight, walls } from '../walls.mjs'
 import { randomFrom, Tiles } from './surfaces.mjs'
 
-export const Material = { plain: -1, lit: -2, shadow: -3, glow: -4, beam: -5, diffuser: -6 }
-const { plain, lit, glow, beam, diffuser } = Material
+export const Material = { plain: -1, lit: -2, shadow: -3, glow: -4, beam: -5, diffuser: -6, spill: -7, paint: -8 }
+const { plain, lit, glow, beam, diffuser, spill } = Material
 const UP = [0, 1, 0]
 const X = [1, 0, 0]
 const Z = [0, 0, 1]
@@ -56,29 +57,6 @@ function frame(mesh, x, z, yaw = 0) {
   return { point, face, flat, box }
 }
 
-// Split the union along all rectangle boundaries. Shared edges are internal,
-// so no overlapping floors, phantom walls or gaps at a T-junction.
-export function partition(rects) {
-  const cuts = (axis, span) => Array.from(new Set(rects.flatMap(r =>
-    [r[axis] - r[span] / 2, r[axis] + r[span] / 2]))).sort((a, b) => a - b)
-  const xs = cuts('x', 'w'), zs = cuts('z', 'd')
-  const cells = [], edges = []
-  const inside = (x, z) => rects.some(r => Math.abs(x - r.x) < r.w / 2 && Math.abs(z - r.z) < r.d / 2)
-  for (let i = 1; i < xs.length; i++) {
-    const x = (xs[i] + xs[i - 1]) / 2, w = xs[i] - xs[i - 1]
-    for (let j = 1; j < zs.length; j++) {
-      const z = (zs[j] + zs[j - 1]) / 2, d = zs[j] - zs[j - 1]
-      if (!inside(x, z)) continue
-      cells.push({ x, z, w, d })
-      for (const sign of [-1, 1]) {
-        if (!inside(x + sign * (w / 2 + .001), z)) edges.push({ x: x + sign * w / 2, z, yaw: sign * Math.PI / 2, length: d })
-        if (!inside(x, z + sign * (d / 2 + .001))) edges.push({ x, z: z + sign * d / 2, yaw: sign < 0 ? 0 : Math.PI, length: w })
-      }
-    }
-  }
-  return { cells, edges, inside }
-}
-
 const themes = [
   // paper, floor, ceiling, skirting, light, wall material, floor material
   [0xf5da89, 0xa68c58, 0xbcb89e, 0x514531, 0xffebb3, Tiles.paper, Tiles.carpet],
@@ -89,7 +67,8 @@ const themes = [
   [0xdcece2, 0xb9d4c2, 0xd6e5df, 0x385754, 0xe1fff0, Tiles.stripe, Tiles.vinyl],
 ]
 
-function makeDoor(mesh, effects, door, style, lights) {
+function makeDoor(mesh, effects, door, room, lights) {
+  const { style, w, h } = doorShape(room, door)
   const { x, z, yaw } = door
   const { box, face, point } = frame(mesh, x, z, yaw)
   const halo = frame(effects, x, z, yaw)
@@ -102,8 +81,6 @@ function makeDoor(mesh, effects, door, style, lights) {
     [0x347c67, 0x264b3e, 0x85ffd5],
   ][style].map(rgb)
   const wooden = style === 2
-  const h = [2.18, 2.12, 2.24, 2.14, 2.2][style]
-  const w = [1.03, 1.13, 1.04, 1.16, 1.18][style]
   const seam = style === 0 || style === 4 ? .042 : .017
   // The recess is slightly deeper than the leaf. A strip of otherworldly
   // light on the jamb continues onto the carpet at a grazing angle.
@@ -113,8 +90,13 @@ function makeDoor(mesh, effects, door, style, lights) {
     box(side * (w / 2 + .047), h / 2, .082, .092, h, .153, trim, Tiles.metal)
     box(side * (w / 2 + .069), h / 2, .161, .012, h, .009, scale(trim, 1.35))
   }
-  face(w / 2 - seam / 2, h / 2, .083, seam, h - .02, signal, lit)
-  face(0, .018, .084, w, .028, signal, lit)
+  if (!door.locked) {
+    face(w / 2 - seam / 2, h / 2, .083, seam, h - .02, signal, lit)
+    face(0, .018, .084, w, .031, signal.map(c => .45 + c * .55), lit)
+    halo.face(w / 2 - seam / 2, h / 2, .133, .38, h + .2, scale(signal, .35), glow)
+    halo.flat(0, .008, .91, 2.3 * w, 1.66, signal, spill)
+    halo.flat(w / 2 - .11, .008, 1.18, 1.08, 2.22, scale(signal, .77), beam)
+  }
   box(-seam / 2, h / 2 + .01, .1, w - seam - .022, h - .046, .046, body, wooden ? Tiles.wood : Tiles.metal)
   for (const y of [.25, 1.09, h - .24]) box(-w / 2 + .011, y, .145, .032, .125, .042, brass)
   if (wooden) {
@@ -144,9 +126,13 @@ function makeDoor(mesh, effects, door, style, lights) {
   box(0, lampY, .164, .304, .103, .06, signal, lit)
   face(0, lampY, .196, .266, .075, signal.map(c => .58 + c * .42), lit)
   halo.face(0, lampY, .206, 1.25, .82, scale(signal, .5), glow)
-  halo.face(w / 2 - seam / 2, h / 2, .133, .38, h + .2, scale(signal, .35), glow)
-  halo.flat(w / 2 - .11, .008, 1.18, 1.08, 2.22, scale(signal, .77), beam)
   lights.push([...point(.02, lampY, .38), .52, ...signal])
+}
+
+export function roomGeometryKey(room) {
+  let key = room.seed + ':' + room.id + ':' + room.goal
+  for (const door of room.doors) key += ':' + door.id + (door.locked ? '!' : '')
+  return key
 }
 
 export function buildRoom(room) {
@@ -155,7 +141,7 @@ export function buildRoom(room) {
   const { cells, edges, inside } = partition(room.rects)
   const theme = room.goal ? 5 : room.theme % 5
   const [wall, carpet, ceiling, border, tint, paper, flooring] = themes[theme]
-  const height = [2.85, 3.02, 2.88, 3.2, 2.82, 3.24][theme]
+  const height = wallHeight(room)
   const lights = []
   // Bake soft contact falloff into a subdivided shell. Materials line up
   // across the partition because their UV origin is in world space.
@@ -208,7 +194,7 @@ export function buildRoom(room) {
       box(-.63, .37, .016, .144, .099, .029, rgb(0xe6dba3))
       for (const dx of [-.026, .026]) box(-.63 + dx, .37, .034, .016, .041, .009, rgb(0x43372c))
     }
-    if (length > 3.2 && free(.76, 1.4) && random() < .57) {
+    if (length > 3.2 && random() < .57 && free(.76, 1.4)) {
       box(.76, 2.35, .012, .78, .29, .045, rgb(0x554f40))
       for (let n = 0; n < 8; n++) box(.76, 2.23 + n * .034, .035, .748, .018, .038, rgb(0xb9b29e))
     }
@@ -230,9 +216,42 @@ export function buildRoom(room) {
       lights.push([x, height - .13, z, .92 + random() * .24, ...rgb(tint)])
     }
   }
-  room.doors.forEach((door, index) => {
-    const style = room.goal ? 4 : (index + (room.seed >>> 0) % 4) % 4
-    makeDoor(mesh, effects, door, style, lights)
-  })
+  for (const door of room.doors) makeDoor(mesh, effects, door, room, lights)
   return { mesh, effects, lights }
+}
+
+// Draw a depth-tested decal for each stroke segment. Clip its bounding box to
+// this face so paint never projects past a corner into a neighbouring room.
+export function buildPaint(room) {
+  const mesh = new Mesh(), edges = walls(room), height = wallHeight(room)
+  const radius = .073
+  for (const { wall, points } of room.paint) {
+    const edge = edges[wall]
+    if (!edge || !points.length) continue
+    const { x, z, c, s, length } = edge
+    const normal = [-s, 0, c]
+    let [u, v] = points[0]
+    for (let i = points.length === 1 ? 0 : 1; i < points.length; i++) {
+      const [nextU, nextV] = points[i]
+      const x0 = u * length, x1 = nextU * length, y0 = v * height, y1 = nextV * height
+      const dx = x1 - x0, dy = y1 - y0, size = Math.hypot(dx, dy)
+      const left = Math.max(0, Math.min(x0, x1) - radius)
+      const right = Math.min(length, Math.max(x0, x1) + radius)
+      const bottom = Math.max(0, Math.min(y0, y1) - radius)
+      const top = Math.min(height, Math.max(y0, y1) + radius)
+      const across = (left + right - length) / 2
+      const w = right - left, h = top - bottom
+      // The metal wainscot projects 3 mm. Stay in front of it but behind
+      // trim, doors and fixtures. The pigment shader consumes the tangent
+      // and segment length in place of per-vertex colour.
+      mesh.face(
+        [x + across*c - .007*s, (top + bottom)/2, z + across*s + .007*c],
+        [c*w, 0, s*w], [0, h, 0], normal,
+        size ? [dx/size, dy/size, size] : [1, 0, 0],
+        Material.paint, [w, -h], [left - x0, top - y0])
+      u = nextU
+      v = nextV
+    }
+  }
+  return mesh
 }

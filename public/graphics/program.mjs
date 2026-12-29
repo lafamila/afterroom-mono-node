@@ -20,6 +20,7 @@ uniform vec3 hues[24];
 uniform float time;
 
 out vec2 uv;
+out vec2 wallUv;
 out vec3 albedo;
 out vec3 light;
 out float depth;
@@ -49,6 +50,7 @@ void main() {
   gl_Position = vec4(p.xy * lens, p.z * 1.0012 - .05003, p.z);
   depth = p.z;
   layer = int(tex.z);
+  wallUv = vec2(world.x + world.z, world.y);
   uv = tex.xy;
   albedo = color;
   light = vec3(.245, .23, .205) + .052 * n.y;
@@ -74,9 +76,9 @@ uniform sampler2DArray tiles;
 uniform sampler2DArray textAtlas;
 uniform vec2 resolution;
 uniform float time;
-uniform bool past;
 
 in vec2 uv;
+in vec2 wallUv;
 in vec3 albedo;
 in vec3 light;
 in float depth;
@@ -88,7 +90,20 @@ void main() {
   vec3 color = albedo;
   float opacity = 1.;
   vec2 radial = uv * 2. - 1.;
-  if (layer == -3) {
+  if (layer == -8) {
+    // A capsule gives rounded joins. Anchor the overspray to the wall so
+    // grains do not shimmer when the camera moves.
+    vec2 tangent = albedo.xy;
+    float distance = length(uv - tangent * clamp(dot(uv,tangent), 0., albedo.z));
+    vec3 cell = fract(floor(wallUv.xyx * 285.) * vec3(.1031,.11369,.13787));
+    cell += dot(cell, cell.yzx + 19.19);
+    float grain = fract((cell.x + cell.y) * cell.z);
+    float feather = max(.003, fwidth(distance));
+    float radius = .041 + .016 * (grain - .5);
+    opacity = 1. - smoothstep(radius-feather, radius+feather, distance);
+    opacity += (1. - opacity) * smoothstep(.72,.95,grain) * (1. - smoothstep(.04,.071,distance)) * .86;
+    color = vec3(.93,.021,.016) * (.86 + .14 * grain) * clamp(light,vec3(.47),vec3(1.02));
+  } else if (layer == -3) {
     // Contact shadow and a broader ambient penumbra.
     float r2 = dot(radial,radial);
     finalColor = vec4(.025,.018,.009, .46*exp(-3.7*r2) + .38*exp(-12.*r2));
@@ -100,6 +115,12 @@ void main() {
     float dist = uv.y;
     float cutoff = abs(radial.x - (.21 - .73 * dist)) / (.104 + .78 * dist);
     finalColor = vec4(color, (1. - smoothstep(.25,1.,cutoff)) * pow(1. - dist, 1.32));
+    return;
+  } else if (layer == -7) {
+    // A broad, soft spill extends from the full width of the threshold.
+    float span = mix(.44, 1., uv.y);
+    float width = 1. - smoothstep(span * .64, span, abs(radial.x));
+    finalColor = vec4(color, width * .89 * pow(1. - uv.y, 2.4));
     return;
   } else if (layer == -6) {
     float ridges = .91 + .09 * sin(uv.y * 19.) + .021 * sin(uv.x * 270.);
@@ -119,11 +140,7 @@ void main() {
     float peak = max(color.r, max(color.g, color.b));
     if (peak > .81 && layer < ${TextLayer.board}) color *= (.81 + .19 * (1. - exp((.81 - peak) * 5.26))) / peak;
   }
-  if (past && layer < ${TextLayer.names}) {
-    vec3 cold = vec3(.73,.98,1.12) * color;
-    color = mix(cold, vec3(dot(cold, vec3(.21,.72,.07))), .25);
-  }
-  color = mix(color, past ? vec3(.19,.27,.28) : vec3(.36,.31,.19), min(.36, depth * depth * .0018));
+  color = mix(color, vec3(.36,.31,.19), min(.36, depth * depth * .0018));
   float grain = fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))));
   color *= 1. - .54 * dot(screen,screen);
   color += (grain - .5) * .022;
@@ -146,7 +163,7 @@ export function program(gl) {
   if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result))
   gl.useProgram(result)
   const locations = {}
-  for (const key of ['eye', 'view', 'lens', 'pose', 'state', 'count', 'lamps', 'hues', 'time', 'past', 'tiles', 'textAtlas', 'resolution']) {
+  for (const key of ['eye', 'view', 'lens', 'pose', 'state', 'count', 'lamps', 'hues', 'time', 'tiles', 'textAtlas', 'resolution']) {
     locations[key] = gl.getUniformLocation(result, key)
   }
   gl.uniform1i(locations.tiles, 0)
