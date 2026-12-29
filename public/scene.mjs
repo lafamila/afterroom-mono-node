@@ -32,8 +32,8 @@ function flat(w, d, layer) {
   return mesh
 }
 
-const drawerSizes = { radio: .94, clock: 1, notebook: 1.16, spray: .9 }
-const carrySizes = { radio: .62, clock: .8, notebook: .93, chair: .38, spray: .85 }
+const drawerSizes = { chalk: 1.2, radio: .94, clock: 1, notebook: 1.16, spray: .9 }
+const carrySizes = { chalk: .9, radio: .62, clock: .8, notebook: .93, chair: .38, spray: .85 }
 
 export async function createScene(canvas) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })
@@ -41,12 +41,12 @@ export async function createScene(canvas) {
   const shader = program(gl)
   const u = shader.locations
   const meshes = {}
-  const load = Promise.all([...Object.keys(kinds), 'player', 'cabinetOpen'].map(async kind => {
+  const load = Promise.all([...Object.keys(kinds), 'player', 'cabinetOpen', 'sprayEmpty'].map(async kind => {
     meshes[kind] = upload(gl, await loadModel(kind))
   }))
   const surfaces = createSurfaces(gl)
   meshes.shadow = upload(gl, flat(2.96, 2.12, Material.shadow))
-  meshes.chalk = upload(gl, panel(0, 1.30, .044, 1.58, .95, TextLayer.board))
+  meshes.boardWriting = upload(gl, panel(0, 1.30, .044, 1.58, .95, TextLayer.board))
   meshes.dial = upload(gl, panel(.11, .217, .118, .227, .046, Material.lit, 0xffbb43))
   meshes.pilot = upload(gl, panel(.222, 1.69, .392, .046, .017, Material.lit, 0xa6ff68))
   meshes.alarm = upload(gl, panel(0, .235, .084, .05, .015, Material.lit, 0xff4321))
@@ -80,13 +80,14 @@ export async function createScene(canvas) {
       }
       return
     }
-    meshes[model.kind].draw()
+    const spent = model.kind === 'spray' && model.remaining === 0
+    meshes[spent ? 'sprayEmpty' : model.kind].draw()
     if (model.on) {
       if (model.kind === 'radio') meshes.dial.draw()
       if (model.kind === 'fridge') meshes.pilot.draw()
       if (model.kind === 'clock') meshes.alarm.draw()
     }
-    if (model.kind === 'board' && model.text) meshes.chalk.draw()
+    if (model.kind === 'board' && model.text) meshes.boardWriting.draw()
   }
 
   function draw(room, camera, objects, players, timeSeconds = performance.now() / 1000) {

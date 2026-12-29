@@ -433,3 +433,84 @@ def phone():
     obj = m.finish()
     obj['handsetStart'] = handset_start
     return obj
+
+
+def spray_empty():
+    """A discarded tin with an accordion dent, torn paint wrap and a snapped actuator."""
+    import bmesh
+
+    m = Model('sprayEmpty')
+    m.cyl('565953', 0, .004, 0, .078, .008, n=24)
+    m.cyl('aaa99c', 0, .011, 0, .08, .009, n=24)
+    # Each fold moves the axis and flattens the front or side of the can independently.
+    # The original bright label survives only as a few fragments around the bottom seam.
+    profile = [
+        (.014, 0, .076, .076, 0),
+        (.036, 0, .076, .076, 0),
+        (.065, 0, .075, .075, .002),
+        (.084, -.006, .081, .062, .005),
+        (.101, .004, .069, .041, .008),
+        (.126, .023, .047, .064, .009),
+        (.139, .027, .034, .072, .011),
+        (.155, .019, .048, .062, .009),
+        (.178, .004, .079, .046, .007),
+        (.194, -.008, .085, .059, .005),
+        (.214, -.013, .076, .072, .003),
+        (.239, -.013, .076, .076, 0),
+    ]
+    for j, (low, high) in enumerate(zip(profile, profile[1:])):
+        bm = bmesh.new()
+        rings = []
+        for y, offset, rx, rz, wrinkle in (low, high):
+            ring = []
+            for i in range(24):
+                a = tau*i/24
+                r = 1 + 5*wrinkle*sin(5*a+24*y)
+                ring.append(bm.verts.new((offset + rx*sin(a)*r, y + wrinkle*cos(a+.5), rz*cos(a)*r)))
+            rings.append(ring)
+        for i in range(24):
+            bm.faces.new((rings[0][i-1], rings[0][i], rings[1][i], rings[1][i-1]))
+        color = ('894439', 'ab9784', '9a9e98', '868b89', '9d9e95', '696f70',
+                 '777976', 'adae9f', '888e8e', 'a7a89f', '858b89')[j]
+        m.add(bm, color, (0, 0, 0), (0, 0, 0))
+    m.cyl('646961', -.013, .24, 0, .08, .01, n=24)
+    m.cyl('b1b3a8', -.013, .249, 0, .078, .014, .074, n=24)
+    m.cyl('828880', -.013, .268, 0, .074, .024, .048, n=24)
+    m.cyl('bfc0b4', -.013, .282, 0, .048, .008, n=20)
+    m.cyl('5d5d54', -.013, .29, 0, .029, .012, n=16)
+    m.rod('333531', (-.013, .292, 0), (.01, .31, 0), .013)
+    m.cyl('953d30', .021, .313, 0, .024, .033, n=16, rot=(0, 0, -1.05))
+    m.cyl('b8624c', .036, .321, 0, .024, .004, n=16, rot=(0, 0, -1.05))
+    m.disc('ada693', .021, .313, .024, .011, .008, 12)
+    m.disc(INK, .021, .313, .029, .005, .003, 10)
+    return m.finish()
+
+
+def chalk():
+    """A folded green carton of blackboard chalk with an extra loose stick."""
+    m = Model('chalk')
+    teal, blue, ivory, ochre = '16756b', '124c49', 'fff9e6', 'ffb236'
+    m.box(blue, 0, .006, -.014, .222, .012, .132, .002)
+    m.box(teal, 0, .074, -.076, .22, .14, .008, .002)
+    m.box(teal, 0, .07, .048, .22, .134, .008, .002)
+    for s in (-1, 1):
+        m.box(teal, .107*s, .074, -.013, .008, .141, .121, .002)
+        m.box(ochre, .121*s, .154, -.013, .036, .005, .113, .001, rot=(0, 0, .62*s))
+        m.box('c98326', .11*s, .038, -.013, .004, .019, .126)
+    m.box('e5aa4b', 0, .174, -.087, .217, .066, .006, .002, rot=(-.33, 0, 0))
+    # High-contrast illustration on the original paper label.
+    m.box(ochre, 0, .087, .053, .215, .081, .002)
+    m.box(blue, 0, .087, .055, .181, .064, .003, .001)
+    for x in (-.044, 0, .044):
+        m.box(ivory, x, .087, .058, .015, .05, .003, rot=(0, 0, -.5))
+    m.box('d3cc93', 0, .031, .054, .19, .006, .002)
+    # Stagger the sticks to make the opening legible both on the floor and in a drawer.
+    for row, heights in enumerate(((.217, .244, .19, .28, .225), (.186, .205, .233, .191, .203))):
+        for column, top in enumerate(heights):
+            x = (column-2)*.04
+            z = -.04+row*.055
+            color = ('faf5dc', 'eeeade', 'fffdf7', 'fffffa', 'f5f1e2')[(column+row)%5]
+            m.cyl(color, x, (.012+top)/2, z, .0185, top-.012, .0175, n=12)
+            m.cyl('fffef8', x, top-.002, z, .0178, .004, .016, n=12)
+    m.rod('fffdf5', (-.107, .017, .083), (.105, .017, .089), .017, n=12)
+    return m.finish()

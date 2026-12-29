@@ -7,7 +7,7 @@ async function mesh(name) {
   return JSON.parse(await readFile(new URL(`../public/models/${name}.json`, import.meta.url), 'utf8'))
 }
 
-for (const [name, spec] of Object.entries({...kinds, cabinetOpen: kinds.cabinet, player: {height: 1.81}})) {
+for (const [name, spec] of Object.entries({...kinds, sprayEmpty: {height: .343}, cabinetOpen: kinds.cabinet, player: {height: 1.81}})) {
   test(`Blender mesh ${name} is ready for WebGL`, async () => {
     const {positions: p, colors: c, indices, normals: n} = await mesh(name)
     assert.equal(p.length % 3, 0)
@@ -72,4 +72,26 @@ test('the open drawer has a clear floor for every small object', async () => {
     }
     assert.ok(Math.abs(surface - 1.077) < .0001, `Drawer obstructed at ${x}, ${z}`)
   }
+})
+
+test('the spent can has a crushed waist and a displaced nozzle', async () => {
+  const {positions: p} = await mesh('sprayEmpty')
+  const waist = [], tip = []
+  for (let i = 0; i < p.length; i += 3) {
+    if (p[i+1] > .12 && p[i+1] < .152) waist.push(p[i])
+    if (p[i+1] > .34) tip.push(p[i])
+  }
+  assert.ok(waist.length > 0 && Math.max(...waist) - Math.min(...waist) < .11)
+  assert.ok(tip.length > 0 && Math.min(...tip) > .005)
+})
+
+test('chalk protrudes from the carton and a white stick rests in front', async () => {
+  const {positions: p, colors: c} = await mesh('chalk')
+  let protrudes = false, loose = false
+  for (let i = 0; i < p.length; i += 3) {
+    if (Math.min(c[i], c[i+1], c[i+2]) < .9) continue
+    if (p[i+1] > .26) protrudes = true
+    if (p[i+1] < .04 && p[i+2] > .09) loose = true
+  }
+  assert.ok(protrudes && loose)
 })
