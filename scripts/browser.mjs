@@ -68,7 +68,7 @@ try {
   await a.click('#shop')
   assert.deepEqual(
     await a.locator('[data-buy]').evaluateAll((buttons) => buttons.map((b) => b.dataset.buy)),
-    ['spray', 'notebook', 'chalk', 'clock', 'radio'],
+    ['spray', 'notebook', 'chalk', 'clock', 'radio', 'mobile'],
   )
   await a.click('[data-buy=notebook]')
   await a.waitForFunction(() => document.getElementById('ar-owned-notebook').textContent.includes('1개'))

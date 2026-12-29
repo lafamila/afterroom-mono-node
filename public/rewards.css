@@ -8,7 +8,7 @@ dialog:has(.ar-rewards) {
   scrollbar-width: thin;
 }
 dialog:has(.ar-store) {
-  width: min(880px, 94vw);
+  width: min(1030px, 94vw);
 }
 dialog:has(.ar-rewards) #content h2 {
   display: flex;
@@ -95,7 +95,7 @@ dialog:has(.ar-rewards) #content h2::before {
 }
 .ar-products {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
 }
 .ar-product {
@@ -411,14 +411,33 @@ dialog:has(.ar-rewards) #content h2::before {
     transform: translateY(-4px);
   }
 }
-@media (max-width: 700px) {
+@media (min-width: 521px) and (max-width: 900px) {
+  dialog:has(.ar-store) {
+    width: min(620px, 94vw);
+  }
+  .ar-products {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ar-product {
+    padding: 10px;
+  }
+  .ar-art {
+    height: clamp(46px, 13dvh, 108px);
+    aspect-ratio: auto;
+    margin-bottom: 6px;
+  }
+  .ar-product small {
+    margin: 4px 0 9px;
+  }
+}
+@media (max-width: 520px) {
   .ar-products {
     grid-template-columns: 1fr;
     gap: 8px;
   }
   .ar-product {
-    padding: clamp(6px, 1dvh, 10px) 10px;
-    grid-template-columns: clamp(44px, min(17vw, 8dvh), 72px) 1fr auto;
+    padding: clamp(4px, 0.85dvh, 9px) 10px;
+    grid-template-columns: clamp(44px, min(17vw, 7.3dvh), 72px) 1fr auto;
     grid-template-rows: repeat(2, auto);
     column-gap: clamp(8px, 2.5vw, 14px);
     justify-items: start;
@@ -446,6 +465,8 @@ dialog:has(.ar-rewards) #content h2::before {
     min-height: 44px;
     white-space: nowrap;
   }
+}
+@media (max-width: 700px) {
   .ar-row {
     gap: 6px;
   }
@@ -478,6 +499,25 @@ dialog:has(.ar-rewards) #content h2::before {
   }
 }
 
+@media (max-height: 780px) {
+  .ar-row {
+    padding-block: 4px;
+  }
+  .ar-row img {
+    width: 40px;
+    height: 40px;
+  }
+  #ar-slots {
+    margin: 10px 0;
+  }
+  #ar-slots span {
+    height: 48px;
+  }
+  .ar-link {
+    margin-top: 12px;
+    min-height: 44px;
+  }
+}
 @media (max-height: 650px) and (max-width: 700px) {
   dialog:has(.ar-rewards) {
     padding: 16px;
@@ -493,19 +533,25 @@ dialog:has(.ar-rewards) #content h2::before {
     margin: 12px 0 10px;
   }
   .ar-product {
-    padding: 8px;
+    padding: 4px 8px;
+  }
+  .ar-products {
+    gap: 6px;
+  }
+  #ar-slots {
+    margin: 8px 0;
   }
   #ar-slots span {
-    height: 46px;
+    height: 42px;
+  }
+  #ar-slots img {
+    height: 38px;
+    width: 38px;
   }
   .ar-row {
-    padding: 6px 0;
+    padding: 3px 0;
   }
-  .ar-footer,
-  .ar-link {
+  .ar-footer {
     margin-top: 12px;
-  }
-  .ar-link {
-    min-height: 44px;
   }
 }

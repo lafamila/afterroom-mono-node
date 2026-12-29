@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { gameServer } from '../server/http.mjs'
 import { catalog } from '../public/catalog.mjs'
-import { kinds } from '../public/rules.mjs'
+import { distance, fits, kinds } from '../public/rules.mjs'
 
 async function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'afterroom-rewards-'))
@@ -374,4 +374,87 @@ test('purchased devices follow actual door routing and bridge chat without revea
   assert.equal((await guest()).game.chat.length, 2)
   advance(10000)
   assert.deepEqual((await guest()).game.chat, [])
+})
+
+test('a purchased mobile reaches a teammate in another room once and is then gone', async (t) => {
+  const { client, walkTo, advance, restart } = await fixture(t)
+  const host = client(),
+    peer = client(),
+    outsider = client()
+  const purchase = await host('buy', { kind: 'mobile', price: 1, count: 3 })
+  assert.equal(purchase.wallet.items.mobile, 1)
+  assert.equal(purchase.wallet.coins, 0)
+  await host('buy', { kind: 'mobile' }, 409)
+  await restart()
+
+  const { lobby } = await host('create')
+  const joined = await peer('join', { code: lobby.code })
+  const outside = await outsider()
+  await host('settings', { seed: 'rewards/239', minutes: 0, count: 5 })
+  await host('loadout', { items: ['mobile'] })
+  const start = await host('start')
+  assert.equal(start.wallet.items.mobile, 1)
+  assert.deepEqual(start.game.me.bag, ['mobile'])
+  await walkTo(peer, 0, 1 - start.game.room.d / 2)
+  const target = await peer('door', { id: '0-0' })
+  assert.notEqual(target.game.room.id, start.game.room.id)
+  const targetId = joined.me.id
+  await host('teleport', { id: '0-mobile', targetId }, 400)
+  const used = await host('deploy', { slot: 0 })
+  const held = used.game.me.held
+  assert.equal(held.kind, 'mobile')
+  assert.equal(used.wallet.items.mobile, 0)
+  assert.deepEqual(used.game.me.bag, [null])
+
+  await peer('teleport', { id: held.id, targetId: start.me.id }, 400)
+  await host('teleport', { id: 'wrong', targetId }, 400)
+  await host('teleport', { id: held.id, targetId: start.me.id }, 400)
+  await host('teleport', { id: held.id, targetId: outside.me.id }, 400)
+  const request = { id: held.id, targetId }
+  advance(15_001)
+  await host('teleport', request, 400)
+  const unchanged = await host()
+  assert.equal(unchanged.lobby.players.find((p) => p.id === targetId).online, false)
+  assert.equal(unchanged.game.room.id, start.game.room.id)
+  assert.equal(unchanged.game.me.held.id, held.id)
+
+  await peer()
+  const arrival = await host('teleport', request)
+  assert.equal(arrival.game.room.id, target.game.room.id)
+  assert.equal(arrival.game.me.held, null)
+  assert.equal(arrival.game.players[0].id, targetId)
+  assert.ok(fits(arrival.game.room, arrival.game.objects, arrival.game.me))
+  assert.ok(distance(arrival.game.me, target.game.me) > 0.5)
+  assert.ok(!arrival.game.objects.some((o) => o.id === held.id))
+  assert.equal((await peer()).game.players[0].id, start.me.id)
+  await host('teleport', request, 400)
+  await host('deploy', { slot: 0 }, 400)
+  await restart()
+  assert.equal((await host()).wallet.items.mobile, 0)
+})
+
+test('joining a waiting teammate by mobile starts the goal ring without automatically claiming a win', async (t) => {
+  const { client, reachPhone } = await fixture(t)
+  const host = client(),
+    peer = client()
+  await host('buy', { kind: 'mobile' })
+  const { lobby } = await host('create')
+  const joined = await peer('join', { code: lobby.code })
+  await host('settings', { seed: 'rewards/239', count: 5, minutes: 0 })
+  await host('loadout', { items: ['mobile'] })
+  await host('start')
+  const goal = await reachPhone(peer)
+  const phone = goal.objects.find((o) => o.kind === 'phone')
+  assert.equal(phone.ringing, false)
+  const { game } = await host('deploy', { slot: 0 })
+  const arrival = await host('teleport', { id: game.me.held.id, targetId: joined.me.id })
+  assert.equal(arrival.game.room.goal, true)
+  assert.equal(arrival.game.me.held, null)
+  assert.equal(arrival.game.result, null)
+  assert.equal(arrival.game.objects.find((o) => o.id === phone.id).ringing, true)
+  const clear = await peer('answer', { id: phone.id })
+  assert.equal(clear.game.result, 'win')
+  assert.equal(clear.settlement.phase, 'done')
+  assert.deepEqual(clear.settlement.results, [])
+  assert.equal((await host()).wallet.items.mobile, 0)
 })

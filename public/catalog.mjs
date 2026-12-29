@@ -6,4 +6,5 @@ export const catalog = {
   chalk: { name: kinds.chalk.name, price: 3 },
   clock: { name: kinds.clock.name, price: 7 },
   radio: { name: kinds.radio.name, price: 9 },
+  mobile: { name: kinds.mobile.name, price: 15 },
 }

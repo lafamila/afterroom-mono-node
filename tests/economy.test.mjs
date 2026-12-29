@@ -29,13 +29,17 @@ function disk(t) {
 test('shop charges catalog prices, isolates balances and consumes exactly one owned item', (t) => {
   const e = memory(t)
   const initial = e.wallet('a')
-  assert.deepEqual(initial, { coins: 15, items: { spray: 0, notebook: 0, clock: 0, radio: 0, chalk: 0 } })
+  assert.deepEqual(initial, {
+    coins: 15,
+    items: { spray: 0, notebook: 0, clock: 0, radio: 0, chalk: 0, mobile: 0 },
+  })
   assert.deepEqual(Object.fromEntries(Object.entries(catalog).map(([kind, { price }]) => [kind, price])), {
     spray: 5,
     notebook: 4,
     chalk: 3,
     clock: 7,
     radio: 9,
+    mobile: 15,
   })
   for (const bad of [undefined, null, [], {}, 'lamp', '__proto__', 'constructor', 'coins', '']) {
     assert.throws(() => e.buy('a', bad), { status: 400 })
@@ -90,7 +94,7 @@ test('solo awards and equal-only multiplayer payouts finish immediately, and rep
   assert.ok(solo.results.every((r) => r.winnerId === 'a' && !r.tied))
   assert.deepEqual(e.wallet('a'), {
     coins: 25,
-    items: { spray: 2, notebook: 0, clock: 0, radio: 1, chalk: 0 },
+    items: { spray: 2, notebook: 0, clock: 0, radio: 1, chalk: 0, mobile: 0 },
   })
   e.finish('even', roster, 9, [], start)
   assert.equal(e.settlement('even', 'b', start).phase, 'done')
@@ -300,7 +304,7 @@ test('a new Node process can resume ballots and inventory after the first proces
   assert.equal(after.view.results[0].winnerId, 'a')
 })
 
-test('legacy SQLite wallets keep clocks and radios and gain an empty chalk slot without a migration', (t) => {
+test('legacy SQLite wallets gain missing chalk and mobile slots while preserving earlier inventory', (t) => {
   const dir = disk(t)
   const legacy = new DatabaseSync(join(dir, 'afterroom.sqlite'))
   try {
@@ -310,14 +314,30 @@ test('legacy SQLite wallets keep clocks and radios and gain an empty chalk slot 
     legacy
       .prepare('INSERT INTO wallets VALUES (?,?,?)')
       .run('a', 23, JSON.stringify({ spray: 2, notebook: 1, clock: 1, radio: 1 }))
+    legacy
+      .prepare('INSERT INTO wallets VALUES (?,?,?)')
+      .run('b', 15, JSON.stringify({ spray: 1, notebook: 1, clock: 1, radio: 1, chalk: 1 }))
   } finally {
     legacy.close()
   }
 
   const e = new Economy(dir)
   try {
-    const existing = { coins: 23, items: { spray: 2, notebook: 1, clock: 1, radio: 1, chalk: 0 } }
+    const existing = { coins: 23, items: { spray: 2, notebook: 1, clock: 1, radio: 1, chalk: 0, mobile: 0 } }
     assert.deepEqual(e.wallet('a'), existing)
+    assert.deepEqual(e.wallet('b'), {
+      coins: 15,
+      items: { spray: 1, notebook: 1, clock: 1, radio: 1, chalk: 1, mobile: 0 },
+    })
+    const full = e.buy('b', 'mobile')
+    assert.equal(full.coins, 0)
+    assert.equal(full.items.mobile, 1)
+    assert.throws(() => e.validate('b', ['spray', 'notebook', 'chalk', 'clock', 'radio', 'mobile']), {
+      status: 400,
+    })
+    const five = ['spray', 'notebook', 'chalk', 'radio', 'mobile']
+    assert.deepEqual(e.validate('b', five), five)
+    assert.deepEqual(e.wallet('b'), full)
     assert.equal(e.buy('a', 'clock').items.clock, 2)
     assert.equal(e.buy('a', 'radio').items.radio, 2)
     e.buy('a', 'chalk')
@@ -326,7 +346,7 @@ test('legacy SQLite wallets keep clocks and radios and gain an empty chalk slot 
     for (const kind of pack) e.consume('a', kind)
     assert.deepEqual(e.wallet('a'), {
       coins: 4,
-      items: { spray: 1, notebook: 0, clock: 1, radio: 1, chalk: 0 },
+      items: { spray: 1, notebook: 0, clock: 1, radio: 1, chalk: 0, mobile: 0 },
     })
     e.finish('salvage', [roster[0]], 0, ['radio', 'clock', 'chalk'], start)
   } finally {
@@ -336,9 +356,13 @@ test('legacy SQLite wallets keep clocks and radios and gain an empty chalk slot 
   try {
     assert.deepEqual(restored.wallet('a'), {
       coins: 4,
-      items: { spray: 1, notebook: 0, clock: 2, radio: 2, chalk: 1 },
+      items: { spray: 1, notebook: 0, clock: 2, radio: 2, chalk: 1, mobile: 0 },
     })
     assert.deepEqual(restored.validate('a', ['clock', 'radio']), ['clock', 'radio'])
+    assert.deepEqual(restored.wallet('b'), {
+      coins: 0,
+      items: { spray: 1, notebook: 1, clock: 1, radio: 1, chalk: 1, mobile: 1 },
+    })
   } finally {
     restored.close()
   }
