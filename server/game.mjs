@@ -133,12 +133,10 @@ export class Game {
     return this.world.effects.get(item.id)
   }
 
-  enter(p,id,now) {
+  // Door acoustics and traversal must resolve the same directed edge and era.
+  destination(p,idx) {
     const room=this.world.rooms[p.room]
     const gate=this.closedGate(p)
-    const idx=room.doors.findIndex(d=>d.id===id&&!(gate?.type==='wait'&&gate.door===d.id))
-    requireRule(idx>=0&&reachable(room,p,room.doors[idx]),'문 앞으로 다가가세요.')
-    requireRule(gate?.door!==id,'문을 열 수 없습니다.')
     const edges=this.world.links[p.room]
     const effect=this.effect(p)
     let exit=idx
@@ -146,11 +144,49 @@ export class Game {
       do { exit=(exit+1)%edges.length } while(room.doors[exit].id===gate?.door)
     }
     const edge=edges[exit]
+    const dest=this.world.rooms[edge.to]
+    const past=!dest.goal&&!room.goal&&(effect==='shift' ? !edge.past : edge.past)
+    return {room:dest.id,past,exit}
+  }
+
+  // Held objects follow their actual carrier. Stored objects follow the drawer,
+  // including when another player has pushed it across the room.
+  powered({room,past},kind) {
+    const sources=[]
+    const layer=this.layers[+past]
+    for(const o of layer) {
+      if(o.room!==room||o.kind!==kind||!o.on||o.owner) continue
+      const source=o.container?layer.find(box=>box.id===o.container):o
+      if(source) sources.push(source)
+    }
+    for(const p of this.players) {
+      if(p.room===room&&p.past===past&&p.held?.kind===kind&&p.held.on) sources.push(p)
+    }
+    return sources
+  }
+
+  alarms(p,room) {
+    const sources=this.powered(p,'clock').map(({x,z})=>({x,z,throughDoor:false}))
+    for(const door of room.doors) {
+      if(distance(p,door)>2.5) continue
+      const idx=this.world.rooms[p.room].doors.findIndex(d=>d.id===door.id)
+      const destination=this.destination(p,idx)
+      if(this.powered(destination,'clock').length) sources.push({x:door.x,z:door.z,throughDoor:true})
+    }
+    return sources
+  }
+
+  enter(p,id,now) {
+    const room=this.world.rooms[p.room]
+    const gate=this.closedGate(p)
+    const idx=room.doors.findIndex(d=>d.id===id&&!(gate?.type==='wait'&&gate.door===d.id))
+    requireRule(idx>=0&&reachable(room,p,room.doors[idx]),'문 앞으로 다가가세요.')
+    requireRule(gate?.door!==id,'문을 열 수 없습니다.')
+    const {room:roomId,past,exit}=this.destination(p,idx)
     for(const other of this.players) {
       if(other!==p&&other.room===p.room&&other.past===p.past) this.sound(other,'door',room.doors[idx],now)
     }
-    const dest=this.world.rooms[edge.to]
-    const past=!dest.goal&&!room.goal&&(effect==='shift' ? !edge.past : edge.past)
+    const dest=this.world.rooms[roomId]
     if(dest.goal&&p.held&&!smallItems.includes(p.held.kind)) this.restore(p.held.id)
     const arrival={room:dest.id,past}
     const nearby=this.players.filter(v=>v!==p&&v.room===dest.id&&v.past===past)
@@ -174,11 +210,14 @@ export class Game {
   }
 
   audible(a,b) {
+    if(a.past!==b.past) {
+      return a.room===b.room && (this.powered(a,'radio').length>0||this.powered(b,'radio').length>0)
+    }
     const noise = p => this.objects(p).some(o=>o.kind==='fridge'&&o.on)
     const relay = p => this.effect(p)==='relay'
     const worldPoint=p=>({x:p.x+(p.room%5)*15,z:p.z+Math.floor(p.room/5)*15})
     const limit=relay(a)||relay(b) ? 36 : noise(a)||noise(b) ? 4 : 12
-    return a.past===b.past && distance(worldPoint(a),worldPoint(b))<=limit
+    return distance(worldPoint(a),worldPoint(b))<=limit
   }
 
   act(id,a,now) {
@@ -379,12 +418,13 @@ export class Game {
     const me=this.players.find(p=>p.id===id)
     const {rooms}=this.world
     const mural=this.paint[+me.past].get(me.room)
+    const room=this.visibleRoom(me)
     me.chat=me.chat.filter(m=>m.until>now)
     me.events=me.events.filter(m=>m.until>now)
     return {
       tutorial:this.tutorial,coins:this.coins,started:this.started,deadline:this.deadline,result:this.result,ended:this.ended,
       reached:this.players.filter(p=>rooms[p.room].goal).length,
-      room:{...this.visibleRoom(me),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{x:me.x,z:me.z,yaw:me.yaw,held:me.held,bag:me.bag},
+      room:{...room,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{x:me.x,z:me.z,yaw:me.yaw,held:me.held,bag:me.bag},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
         .map(p=>({id:p.id,name:p.name,x:p.x,z:p.z,yaw:p.yaw,held:p.held})),
       objects:this.objects(me).map(o=>displayObject(o,this.layers[+me.past],rooms[me.room].goal?
