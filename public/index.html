@@ -8,6 +8,7 @@
     <link rel="icon" href="/mark.svg" />
     <link rel="preload" href="/pretendard.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/rewards.css" />
   </head>
   <body>
     <div id="shell">
@@ -28,8 +29,9 @@
         <div class="buttons">
           <button id="create" class="primary"></button>
           <button id="join" class="secondary"></button>
+          <button id="shop" class="secondary"></button>
         </div>
-        <button id="guide"></button>
+        <button id="tutorial"></button>
       </main>
       <main id="lobby" hidden>
         <div class="tag"><i></i>대기실</div>
@@ -42,6 +44,7 @@
             <h3>탐사 인원 <b id="total"></b></h3>
             <div id="members"></div>
             <button class="secondary" id="friends"></button>
+            <button id="loadout" class="line"></button>
           </section>
           <section>
             <h3>탐사 설정</h3>
@@ -84,6 +87,9 @@
       <div id="shade"></div>
       <b id="room" hidden>EXIT</b>
       <div id="progress"></div>
+      <div id="practice" hidden></div>
+      <div id="pool" hidden></div>
+      <div id="bag"></div>
       <div id="reticle"></div>
       <div id="hint"></div>
       <div id="held"></div>

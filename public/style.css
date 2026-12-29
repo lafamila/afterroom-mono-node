@@ -242,13 +242,13 @@ h1 img {
   width: 18px;
   opacity: 0.85;
 }
-#guide {
+#tutorial {
   margin-top: 24px;
   font-size: 15px;
   color: #d8d3c7;
   padding: 6px 0;
 }
-#guide svg {
+#tutorial svg {
   width: 19px;
 }
 footer {
@@ -737,7 +737,7 @@ kbd:last-of-type {
     white-space: nowrap;
   }
   #home {
-    margin: 20vh 0 5vh;
+    margin: 12vh 0 5vh;
   }
   h1 {
     margin: 15px 0;
@@ -746,7 +746,7 @@ kbd:last-of-type {
     width: min(87vw, 450px);
   }
   .tag,
-  #guide {
+  #tutorial {
     font-size: 14px;
   }
   .intro {
@@ -761,7 +761,7 @@ kbd:last-of-type {
     min-height: 52px;
     font-size: 16px;
   }
-  #guide {
+  #tutorial {
     margin-top: 13px;
   }
   #lobby {
@@ -811,10 +811,128 @@ kbd:last-of-type {
     min-height: 40px;
     font-size: 15px;
   }
-  #guide {
+  #tutorial {
     margin-top: 6px;
   }
   #chats {
     max-height: 23vh;
+  }
+}
+
+.money,
+#pool {
+  color: #ffcf7d;
+  font-variant-numeric: tabular-nums;
+}
+.money {
+  margin-left: auto;
+  font-size: 14px;
+}
+#shop svg:first-child {
+  margin-left: 0;
+  width: 22px;
+}
+#loadout {
+  min-height: 50px;
+  font-size: 16px;
+}
+#loadout b {
+  margin-left: auto;
+  color: #ffbf74;
+}
+#pool,
+#practice {
+  pointer-events: none;
+  font-weight: 700;
+  left: 26px;
+  top: 24px;
+  font-size: 17px;
+}
+#room:not([hidden]) ~ #pool {
+  top: 56px;
+}
+#practice {
+  font-size: 15px;
+  max-width: 48vw;
+  line-height: 1.6;
+}
+#bag {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+#bag button {
+  width: 54px;
+  height: 52px;
+  position: relative;
+  background: #13110ad9;
+  border: 1px solid #fff5;
+  border-radius: 6px;
+}
+#bag img {
+  width: 46px;
+  height: 46px;
+}
+#bag b {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  font: 700 12px var(--mono);
+  color: #ffdfad;
+}
+#bag button:not(:disabled):hover {
+  border-color: #ffd588;
+}
+#bag button:disabled {
+  opacity: 0.6;
+}
+#hint button {
+  touch-action: none;
+}
+@media (max-width: 760px) {
+  #practice,
+  #pool {
+    left: 16px;
+    top: 18px;
+    font-size: 14px;
+  }
+  #room:not([hidden]) ~ #pool {
+    top: 42px;
+  }
+  #bag {
+    top: 68px;
+    gap: 5px;
+  }
+  #bag button {
+    width: 42px;
+    height: 42px;
+  }
+  #bag img {
+    width: 36px;
+    height: 36px;
+  }
+  #hint button {
+    min-width: 0;
+    padding: 0 14px;
+  }
+}
+@media (max-height: 510px) {
+  #bag {
+    top: 10px;
+  }
+  #bag button {
+    width: 38px;
+    height: 38px;
+  }
+  #bag img {
+    width: 32px;
+    height: 32px;
+  }
+  #practice {
+    max-width: 40vw;
   }
 }

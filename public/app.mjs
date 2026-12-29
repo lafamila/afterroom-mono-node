@@ -1,3 +1,4 @@
+import { createRewards } from './rewards.mjs'
 import { Foley } from './audio.mjs'
 import { createPlay } from './play.mjs'
 
@@ -13,6 +14,8 @@ const paths = {
   plus: 'M12 4v16 M4 12h16',
   arrow: 'M4 12h16 M13 5l7 7-7 7',
   door: 'M3 21h18 M6 21V4l11-2v19 M17 6h3v15 M13 12v1',
+  shop: 'M4 8h16l1 13H3z M8 10V6a4 4 0 0 1 8 0v4',
+  pack: 'M4 10q0-5 8-5t8 5v10H4z M9 5V2h6v3 M7 18v-5h10v5 M9 10h6',
   book: 'M3 4q5-2 9 1 4-3 9-1v15q-5-2-9 1-4-3-9-1z M12 5v15',
   close: 'M5 5l14 14 M19 5 5 19',
   copy: 'M9 9h12v12H9z M15 5V3H3v12h2',
@@ -27,7 +30,8 @@ let state,
   timer,
   muted = localStorage.getItem('mute') === 'true'
 let inFlight = Promise.resolve()
-const play = createPlay({ $, audio, send, open, close, toast, escape, sound, help })
+const rewards = createRewards({ $, audio, send, open, close, toast, escape })
+const play = createPlay({ $, audio, send, open, close, toast, escape, sound })
 function sound(toggle = false) {
   if (toggle) {
     muted = !muted
@@ -45,7 +49,10 @@ $('sound').onclick = () => sound(true)
 $('create').innerHTML = icon('plus') + '대기실 만들기' + icon('arrow')
 $('join').innerHTML = icon('door') + '코드로 참가' + icon('arrow')
 $('profile').innerHTML = icon('user') + '로그인'
-$('guide').innerHTML = icon('book') + '플레이 방법'
+$('tutorial').innerHTML = icon('book') + 'Tutorial'
+$('shop').innerHTML = icon('shop') + '상점<span id="balance" class="money"></span>'
+$('shop').onclick = rewards.shop
+$('loadout').onclick = rewards.loadout
 $('close').innerHTML = icon('close')
 $('copy').innerHTML = icon('copy') + '코드 복사'
 $('friends').innerHTML = icon('plus') + '친구 초대'
@@ -120,8 +127,11 @@ function render(next) {
   if (changed) dialog.close()
   $('shell').hidden = !!g
   $('play').hidden = !g
+  rewards.update(next)
+  $('balance').textContent = next.wallet.coins + ' 코인'
   if (g) {
     play.update(next)
+    if (next.settlement) rewards.result(next)
     return
   }
   if (prev?.game) play.stop()
@@ -152,6 +162,7 @@ function render(next) {
     )
     .join('')
   $('friends').hidden = !host
+  $('loadout').innerHTML = icon('pack') + '가져갈 물건 <b>' + next.loadout.length + ' / 5</b>'
   button('random').disabled = !host
   for (const [field, control] of Object.entries(controls)) {
     control.disabled = !host
@@ -162,16 +173,7 @@ function render(next) {
   $('start').innerHTML = host ? '탐사 시작' + icon('arrow') : '방장이 시작할 때까지 대기 중'
 }
 
-function help() {
-  open(
-    '플레이 방법',
-    `
-    <p><strong>모두가 마지막 방에 모이면 탈출합니다.</strong></p>
-    <p>WASD 이동 · Shift 달리기 · 마우스 시점<br>E 사용 · F 들기 · Q 놓기 · R 소지품<br>Enter 채팅 · Esc 메뉴</p>
-    <p>모바일에서는 스틱으로 이동하고 화면을 밀어 둘러보세요. 손에 든 물건을 눌러 사용하고, 두 손가락으로 화면을 탭해 메뉴를 여세요.</p>`,
-  )
-}
-$('guide').onclick = help
+$('tutorial').onclick = () => send('tutorial')
 $('brand').onclick = () => (state?.lobby ? send('leave') : close())
 $('create').onclick = () => send('create')
 $('leave').onclick = () => send('leave')
@@ -314,6 +316,13 @@ if (error) {
 }
 async function sync() {
   await send()
-  setTimeout(sync, state?.game && !state.game.result ? 160 : state?.lobby ? 1000 : 2800)
+  setTimeout(
+    sync,
+    state?.game && (!state.game.result || (state.settlement && state.settlement.phase !== 'done'))
+      ? 160
+      : state?.lobby
+        ? 1000
+        : 2800,
+  )
 }
 sync()

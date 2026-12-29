@@ -1,4 +1,4 @@
-import { clamp, distance, kinds, reachable, speed, walk } from './rules.mjs'
+import { clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
 import { createSprayer } from './spray.mjs'
 import { createScene } from './scene.mjs'
 
@@ -7,7 +7,7 @@ function clock(ms) {
   return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0')
 }
 
-export function createPlay({ $, audio, send, open, close, toast, escape, sound, help }) {
+export function createPlay({ $, audio, send, open, close, toast, escape, sound }) {
   const canvas = $('view'),
     dialog = $('dialog'),
     chat = $('chat')
@@ -52,9 +52,13 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     stickX = 0,
     stickY = 0,
     eventId = 0
+  let pushing = false,
+    pushDue = 0,
+    pushBusy = false
   const active = () => game && !game.result && !dialog.open && chat.hidden && !transit
   function clear() {
     endStroke()
+    pushing = false
     keys.clear()
     stickX = stickY = 0
     stick = drag = null
@@ -105,7 +109,11 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
         frame = requestAnimationFrame(draw)
       }
     }
-    const finish = g.result && (fresh || !game?.result || (host && !$('again')))
+    const finish = g.result && (fresh || !game?.result || (g.result === 'timeout' && host && !$('again')))
+    if (!fresh && g.coins > game.coins) {
+      audio.play('coins')
+      toast('팀 코인 +' + (g.coins - game.coins))
+    }
     const memo = $('memo')
     if (memo && dialog.open) {
       const original = [...g.objects, g.me.held].find((o) => o?.id === memo.dataset.id)
@@ -123,6 +131,34 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     camera.held = g.me.held
     game = g
     $('room').hidden = !g.room.goal
+    $('practice').hidden = !g.tutorial || g.room.goal
+    $('practice').textContent = touch.matches
+      ? 'Tutorial · 물건을 탭해 보세요. 두 손가락으로 메뉴 열기'
+      : 'Tutorial · 물건을 살펴보고 문을 지나세요.'
+    $('pool').hidden = !g.coins
+    $('pool').textContent = '팀 ' + g.coins + ' 코인'
+    const bag = g.me.bag
+    const signature = bag.join(',') + '/' + !!camera.held
+    if ($('bag').dataset.slots !== signature) {
+      $('bag').dataset.slots = signature
+      $('bag').innerHTML = bag
+        .map((kind, i) =>
+          kind
+            ? '<button ' +
+              (camera.held ? 'disabled ' : '') +
+              'data-slot="' +
+              i +
+              '" aria-label="' +
+              kinds[kind].name +
+              ' 꺼내기"><b>' +
+              (i + 1) +
+              '</b><img alt="" src="/shop-art/' +
+              kind +
+              '.svg"></button>'
+            : '',
+        )
+        .join('')
+    }
     $('drop').hidden = !camera.held
     const heldActions = []
     if (camera.held && !touch.matches) {
@@ -146,9 +182,20 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
       clear()
       chat.hidden = true
       audio.ambience(null)
-      audio.play(g.result)
+      if (g.result === 'win') {
+        audio.play('answer')
+        if (!g.tutorial) return
+        open(
+          'Tutorial 완료',
+          '<p>탐사를 마쳤습니다.</p><button class="primary" id="quit">홈으로</button>',
+          true,
+        )
+        $('quit').onclick = () => send('leave')
+        return
+      }
+      audio.play('timeout')
       open(
-        g.result === 'win' ? '전원 탈출 성공' : '제한 시간 종료',
+        '제한 시간 종료',
         '<p>탐사 시간 ' +
           clock(g.ended - g.started) +
           ' · 도착 ' +
@@ -172,6 +219,8 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
 
   function useLabel(item) {
     if (!item.kind) return '문 열기'
+    if (item.kind === 'phone') return item.ringing ? '전화 받기' : ''
+    if (item.kind === 'cabinet') return item.open ? '닫기' : '열기'
     if (item.kind === 'spray' && camera.held?.id === item.id) return aiming ? '둘러보기' : '그리기'
     const kind = kinds[item.kind]
     if (kind.writable) return '읽기'
@@ -193,9 +242,33 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
       )
       .join('')
   }
+  $('bag').onclick = (e) => {
+    const btn = e.target.closest('[data-slot]')
+    if (btn) deploy(Number(btn.dataset.slot))
+  }
+  async function deploy(slot) {
+    if (!active() || camera.held || !game.me.bag[slot]) return
+    transit = true
+    const next = await send('deploy', { slot })
+    transit = false
+    if (next) audio.play('pickup', next.game?.me.held?.kind)
+  }
+
+  $('hint').onpointerdown = (e) => {
+    const button = e.target.closest('[data-key="KeyG"]')
+    if (!button || !active()) return
+    button.setPointerCapture(e.pointerId)
+    pushing = true
+  }
+  $('hint').onpointerup =
+    $('hint').onpointercancel =
+    $('hint').onlostpointercapture =
+      () => {
+        pushing = false
+      }
   $('hint').onclick = (e) => {
     const key = e.target.closest('button')?.dataset.key
-    if (key) interact(key)
+    if (key && key !== 'KeyG') interact(key)
   }
 
   function focus() {
@@ -218,7 +291,13 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     if (found) {
       const use = useLabel(found)
       if (use) actions.push(['E', use])
-      if (kinds[found.kind]?.portable && !camera.held) actions.push(['F', '들기'])
+      const spec = kinds[found.kind]
+      if (spec?.portable && !camera.held) actions.push(['F', '들기'])
+      if (found.kind === 'cabinet' && found.open) {
+        if (found.content && !camera.held) actions.push(['F', '꺼내기'])
+        if (!found.content && smallItems.includes(camera.held?.kind)) actions.push(['F', '넣기'])
+      }
+      if (spec?.pushable && distance(camera, found) <= spec.radius + 1) actions.push(['G', '밀기'])
     }
     promptActions('hint', actions)
   }
@@ -233,6 +312,21 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     if (next?.game && game === next.game) {
       camera.x = game.me.x + dx
       camera.z = game.me.z + dz
+    }
+  }
+
+  // Keep at most one push outstanding. A queued sequence should never continue
+  // moving furniture after the player lets go or turns away.
+  async function push(item) {
+    pushBusy = true
+    try {
+      if (pending) await pending
+      await flush()
+      if (!active() || target?.id !== item.id || !(pushing || keys.has('KeyG'))) return
+      const dir = (item.x - camera.x) * Math.sin(camera.yaw) - (item.z - camera.z) * Math.cos(camera.yaw)
+      if (dir > 0.65 * distance(camera, item)) await send('push', { id: item.id })
+    } finally {
+      pushBusy = false
     }
   }
 
@@ -274,14 +368,26 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
         nextMove = time + 65
       }
       focus()
+      if (
+        !pushBusy &&
+        (pushing || keys.has('KeyG')) &&
+        target &&
+        kinds[target.kind]?.pushable &&
+        time >= pushDue &&
+        distance(camera, target) <= kinds[target.kind].radius + 1
+      ) {
+        pushDue = time + 145
+        push(target)
+      }
     }
     const now = Date.now() + offset
-    const progress =
-      clock(game.deadline ? game.deadline - now : now - game.started) +
-      '　탈출 ' +
-      game.reached +
-      '/' +
-      lobby.players.length
+    const progress = game.tutorial
+      ? ''
+      : clock(game.deadline ? game.deadline - now : now - game.started) +
+        '　탈출 ' +
+        game.reached +
+        '/' +
+        lobby.players.length
     if ($('progress').textContent !== progress) $('progress').textContent = progress
     for (const el of $('chats').children) if (+el.dataset.until <= now) el.hidden = true
     if (scene) {
@@ -295,12 +401,11 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
     clear()
     open(
       '탐사 메뉴',
-      '<p>탐사는 계속 진행됩니다.</p><button class="primary" id="resume">계속하기</button><button class="secondary" id="instructions">플레이 방법</button><button class="secondary" id="mute">' +
+      '<p>탐사는 계속 진행됩니다.</p><button class="primary" id="resume">계속하기</button><button class="secondary" id="mute">' +
         sound() +
         '</button><button class="secondary" id="quit">탐사 나가기</button>',
     )
     $('resume').onclick = close
-    $('instructions').onclick = help
     $('mute').onclick = () => ($('mute').textContent = sound(true))
     $('quit').onclick = () => send('leave')
   }
@@ -337,7 +442,11 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
       setAim(!aiming)
       return
     }
-    if (code === 'KeyF' && (!kind?.portable || camera.held)) return
+    if (code === 'KeyF') {
+      if (item.kind === 'cabinet') {
+        if (!item.open || !!item.content === !!camera.held) return
+      } else if (!kind?.portable || camera.held) return
+    }
     if ((code === 'KeyE' || code === 'KeyR') && !useLabel(item)) return
     if (item.locked) return
     if (kind?.writable && code !== 'KeyF' && code !== 'KeyQ') {
@@ -365,22 +474,26 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
       }
       return
     }
-    const type =
-      code === 'KeyQ'
-        ? 'drop'
-        : code === 'KeyF'
-          ? 'pickup'
-          : !kind
-            ? 'door'
-            : kind.switchable
-              ? 'toggle'
-              : 'pickup'
+    let type
+    if (code === 'KeyQ') type = 'drop'
+    else if (item.kind === 'cabinet') type = code === 'KeyE' ? 'drawer' : item.content ? 'take' : 'store'
+    else if (code === 'KeyF') type = 'pickup'
+    else if (!kind) type = 'door'
+    else if (item.kind === 'phone') type = 'answer'
+    else type = 'toggle'
     transit = true
     if (pending) await pending
     await flush()
     const next = await send(type, { id: item.id })
     transit = false
-    if (next) audio.play(type === 'toggle' ? (item.on ? 'toggleOff' : 'toggleOn') : type, item.kind)
+    if (!next || next.game?.result) return
+    const event = {
+      toggle: item.on ? 'toggleOff' : 'toggleOn',
+      drawer: item.open ? 'drawerClose' : 'drawerOpen',
+      take: 'pickup',
+      store: 'drop',
+    }
+    audio.play(event[type] ?? type, item.kind)
   }
   document.addEventListener('keydown', (e) => {
     if (!game || e.isComposing) return
@@ -392,6 +505,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound, 
       }
       return
     }
+    if (/^Digit[1-5]$/.test(e.code) && !e.repeat) return deploy(Number(e.code.at(-1)) - 1)
     if (['Enter', 'Escape', 'KeyE', 'KeyF', 'KeyR', 'KeyQ'].includes(e.code)) {
       e.preventDefault()
       if (!e.repeat) interact(e.code)
