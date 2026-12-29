@@ -7,3 +7,5 @@ node_modules/
 .build-artifacts-staging/
 __pycache__/
 *.blend1
+
+.data/

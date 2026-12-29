@@ -1,7 +1,8 @@
 import { createServer } from 'node:http'
-import { randomBytes, randomInt } from 'node:crypto'
+import { createHash, randomBytes, randomInt } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
+import { Economy } from './economy.mjs'
 import { createAuth } from './auth.mjs'
 import { Game, requireRule } from './game.mjs'
 
@@ -16,7 +17,11 @@ const mime = {
 }
 const token = () => randomBytes(24).toString('base64url')
 const code = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('')
-const guest = () => ({ id: token(), name: '탐사원 ' + randomInt(100, 1000), role: 'guest' })
+const guest = (secret) => ({
+  id: 'guest-' + createHash('sha256').update(secret).digest('base64url'),
+  name: '탐사원 ' + randomInt(100, 1000),
+  role: 'guest',
+})
 
 async function payload(req) {
   requireRule(req.headers['content-type']?.split(';')[0] === 'application/json', 'JSON 형식이 필요합니다.')
@@ -36,6 +41,15 @@ async function payload(req) {
 
 export function gameServer(env = process.env) {
   const auth = createAuth(env)
+  const economy = new Economy(env.DATA_DIR)
+  economy.tick()
+  const payouts = setInterval(() => {
+    try {
+      economy.tick()
+    } catch (error) {
+      console.error('Afterroom payout retry', error.code)
+    }
+  }, 1000).unref()
   const sessions = new Map(),
     lobbies = new Map()
   const secure = env.PUBLIC_ORIGIN?.startsWith('https://')
@@ -50,6 +64,7 @@ export function gameServer(env = process.env) {
       lobby.invited.clear()
     }
     s.lobby = null
+    s.loadout = []
   }
 
   function state(s) {
@@ -60,8 +75,12 @@ export function gameServer(env = process.env) {
     for (const room of lobbies.values()) {
       if (!room.game && room.invited.get(id) > now) invites.push({ code: room.code, name: room.host.me.name })
     }
+    const settlement = l?.matchId && l.game?.result === 'win' ? economy.settlement(l.matchId, id, now) : null
     return {
       now,
+      settlement,
+      wallet: economy.wallet(id),
+      loadout: s.loadout,
       me: { id, name, role },
       auth: auth.enabled,
       invites,
@@ -85,7 +104,7 @@ export function gameServer(env = process.env) {
       leave(s)
       const old = s.account
       s.account = null
-      s.me = guest()
+      s.me = s.guest
       delete s.oidcTransaction
       if (old) await auth.logout(old)
       return
@@ -96,7 +115,22 @@ export function gameServer(env = process.env) {
       s.me.name = name
       return
     }
-    if (a.type === 'create') {
+    if (a.type === 'buy') {
+      requireRule(!l?.game, '경기 중에는 구매할 수 없습니다.')
+      economy.buy(s.me.id, a.kind)
+      return
+    }
+    if (a.type === 'loadout') {
+      requireRule(l && !l.game, '대기실에서만 짐을 꾸릴 수 있습니다.')
+      s.loadout = economy.validate(s.me.id, a.items)
+      return
+    }
+    if (a.type === 'vote') {
+      requireRule(l?.matchId && l.game?.result === 'win', '투표 중인 탐사가 없습니다.')
+      economy.vote(l.matchId, s.me.id, a.round, a.candidateId, now)
+      return
+    }
+    if (a.type === 'create' || a.type === 'tutorial') {
       requireRule(!l, '이미 대기실에 있습니다.')
       let key = code()
       while (lobbies.has(key)) key = code()
@@ -106,6 +140,10 @@ export function gameServer(env = process.env) {
         members: [s],
         invited: new Map(),
         settings: { seed: code(), count: 8, minutes: 10 },
+      }
+      if (a.type === 'tutorial') {
+        s.lobby.settings = { seed: 'tutorial', count: 2, minutes: 0, tutorial: true }
+        s.lobby.game = new Game(s.lobby.settings, [s.me], now)
       }
       lobbies.set(key, s.lobby)
       return
@@ -153,7 +191,14 @@ export function gameServer(env = process.env) {
       requireRule(l.host === s, '방장만 변경할 수 있습니다.', 403)
       if (a.type === 'reset') {
         requireRule(l.game?.result, '진행 중인 게임입니다.')
+        requireRule(!l.game.tutorial, '튜토리얼은 홈에서 시작하세요.')
+        if (l.game.result === 'win')
+          requireRule(
+            economy.settlement(l.matchId, s.me.id, now)?.phase === 'done',
+            '보상 분배가 진행 중입니다.',
+          )
         l.game = null
+        l.matchId = null
         return
       }
       requireRule(!l.game, '이미 시작했습니다.')
@@ -171,11 +216,20 @@ export function gameServer(env = process.env) {
         )
         l.settings = { seed: seed.trim(), count, minutes }
       } else {
-        l.game = new Game(
-          l.settings,
-          l.members.map((m) => m.me),
-          now,
-        )
+        const roster = l.members.map((m) => ({
+          id: m.me.id,
+          name: m.me.name,
+          loadout: economy.validate(m.me.id, m.loadout),
+        }))
+        const matchId = token()
+        l.game = new Game(l.settings, roster, now, {
+          consume: (id, kind) => economy.consume(id, kind),
+          // Each survivor gets a base coin even if no drawers were searched.
+          finish: (members, coins, loot, time) =>
+            economy.finish(matchId, members, coins + members.length, loot, time),
+        })
+        l.matchId = matchId
+        for (const member of l.members) member.loadout = []
         l.invited.clear()
       }
       return
@@ -221,7 +275,21 @@ export function gameServer(env = process.env) {
         return res.end(data)
       }
       let key = req.headers.cookie?.match(/(?:^|; *)afterroom=([\w-]+)/)?.[1]
-      const s = sessions.get(key) ?? { me: guest(), active: Date.now(), rate: 0, window: 0 }
+      let s = sessions.get(key)
+      let guestCookie
+      if (!s) {
+        let secret = req.headers.cookie?.match(/(?:^|; *)afterroomGuest=([\w-]{32})(?:;|$)/)?.[1]
+        if (!secret) {
+          secret = token()
+          guestCookie =
+            'afterroomGuest=' +
+            secret +
+            '; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000' +
+            (secure ? '; Secure' : '')
+        }
+        const profile = guest(secret)
+        s = { me: profile, guest: profile, loadout: [], active: Date.now(), rate: 0, window: 0 }
+      }
       function rotate() {
         sessions.delete(key)
         key = token()
@@ -232,6 +300,7 @@ export function gameServer(env = process.env) {
         )
       }
       if (!sessions.has(key)) rotate()
+      if (guestCookie) res.appendHeader('Set-Cookie', guestCookie)
       const current = () => sessions.get(key) === s
       const validate = () => requireRule(current(), '세션이 변경되었습니다.', 401)
       s.active = Date.now()
@@ -268,7 +337,7 @@ export function gameServer(env = process.env) {
           if (current() && [400, 401, 403].includes(error.status)) {
             leave(s)
             s.account = null
-            s.me = guest()
+            s.me = s.guest
             rotate()
           }
           throw error
@@ -307,6 +376,10 @@ export function gameServer(env = process.env) {
         if (s.account) void auth.logout(s.account).catch(() => {})
       }
   }, 15000).unref()
-  server.once('close', () => clearInterval(reaper))
+  server.once('close', () => {
+    clearInterval(reaper)
+    clearInterval(payouts)
+    economy.close()
+  })
   return server
 }

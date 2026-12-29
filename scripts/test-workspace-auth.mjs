@@ -335,6 +335,9 @@ async function gameFlow({ gameBase, authBase, user, friend, authPool, chatBase, 
   assert.equal((await peer.api('state')).lobby, null);
   assert.deepEqual((await host.api('friends')).friends, []);
   step('rechecked friendship at acceptance after the recipient removed the host in Chat');
+  const purchased = await peer.action('buy',{ kind: 'notebook' });
+  assert.equal(purchased.wallet.items.notebook,1);
+  assert.equal((await host.api('state')).wallet.items.notebook,0);
   const token = (await authPool.query(
     "SELECT family_id FROM token_records WHERE account_id=$1 AND client_id='afterroom-web' AND type='refresh_token' AND status='active' ORDER BY created_at DESC LIMIT 1",
     [friend.id],
@@ -351,6 +354,11 @@ async function gameFlow({ gameBase, authBase, user, friend, authPool, chatBase, 
     return rows[0]?.status === 'revoked' && !rows.some((row) => row.status === 'active');
   }, undefined, 5_000);
   step('game logout revoked the provider refresh token');
+  assert.equal((await peer.api('state')).wallet.items.notebook,0);
+  const returning = await login(friend);
+  assert.deepEqual((await returning.api('state')).wallet,purchased.wallet);
+  await returning.action('logout');
+  step('inventory persisted across OhAuth login sessions and remained isolated from other players and guests');
 }
 
 async function main() {
