@@ -66,6 +66,10 @@ try {
   await shot(a, 'home')
   await shot(b, 'mobile')
   await a.click('#shop')
+  assert.deepEqual(
+    await a.locator('[data-buy]').evaluateAll((buttons) => buttons.map((b) => b.dataset.buy)),
+    ['spray', 'notebook', 'chalk'],
+  )
   await a.click('[data-buy=notebook]')
   await a.waitForFunction(() => document.getElementById('ar-owned-notebook').textContent.includes('1개'))
   await shot(a, 'shop')

@@ -32,6 +32,58 @@ async function use(page, key, action) {
   assert.ok(r.ok(), await r.text())
   return r.json()
 }
+// Count light chalk pixels on the upper part of the board itself, without the HUD.
+async function boardInk(page) {
+  return page.evaluate(
+    () =>
+      new Promise((resolve) =>
+        requestAnimationFrame(() => {
+          const canvas = document.getElementById('view')
+          const gl = canvas.getContext('webgl2')
+          const w = Math.floor(canvas.width * 0.36),
+            h = Math.floor(canvas.height * 0.12)
+          const pixels = new Uint8Array(w * h * 4)
+          gl.readPixels(
+            Math.floor(canvas.width * 0.28),
+            Math.floor(canvas.height * 0.48),
+            w,
+            h,
+            gl.RGBA,
+            gl.UNSIGNED_BYTE,
+            pixels,
+          )
+          let count = 0
+          for (let i = 0; i < pixels.length; i += 4)
+            if (pixels[i] > 150 && pixels[i + 1] > 150 && pixels[i + 2] > 115) count++
+          resolve(count)
+        }),
+      ),
+  )
+}
+async function chalkboard(page) {
+  await walkTo(page, 0, -3.65)
+  await walkTo(page, -3.6, -3.65)
+  await act(page, 'move', { dx: 0, dz: 0, yaw: 0 })
+  await reloadGame(page)
+  await page.waitForFunction(() => document.getElementById('hint').textContent.includes('읽기'))
+  await use(page, 'e', 'read')
+  await page.waitForSelector('#memo textarea[readonly]')
+  assert.equal(await page.locator('#memo button').count(), 0)
+  await page.keyboard.press('Escape')
+  await act(page, 'pickup', { id: '0-chalk' })
+  await page.waitForFunction(() => document.getElementById('hint').textContent.includes('쓰기'))
+  const before = await boardInk(page)
+  await use(page, 'e', 'read')
+  await page.fill('#memo textarea', '분필로 남긴 기록')
+  await page.click('#memo button')
+  await page.waitForSelector('#dialog', { state: 'hidden' })
+  const { game } = await state(page)
+  assert.equal(game.objects.find((o) => o.kind === 'board').text, '분필로 남긴 기록')
+  await page.waitForTimeout(400)
+  await shot(page, 'board-written')
+  assert.ok((await boardInk(page)) > before + 100, 'writing must be rendered on the 3D board')
+  await walkTo(page, 0, -3.65)
+}
 async function tutorial(a) {
   const wallet = (await state(a)).wallet
   await a.click('#tutorial')
@@ -60,6 +112,7 @@ async function tutorial(a) {
   await a.keyboard.up('g')
   assert.ok((await state(a)).game.objects.find((o) => o.kind === 'cabinet').x < -2.3)
   await walkTo(a, 0, 3.5)
+  await chalkboard(a)
   await walkTo(a, 0, -8)
   await act(a, 'door', { id: '0-0' })
   await a.waitForSelector('#room:visible')

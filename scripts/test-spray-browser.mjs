@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { act, reloadGame, state } from './browser-walk.mjs'
 import { gameServer } from '../server/http.mjs'
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE_PATH || 'playwright-core')
 const server = gameServer({})
@@ -6,7 +7,6 @@ await new Promise((resolve, reject) => server.on('error', reject).listen(0, '127
 const base = 'http://127.0.0.1:' + server.address().port
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
 const errors = []
-const state = (p) => p.evaluate(() => fetch('/api/state').then((r) => r.json()))
 
 async function open(mobile) {
   const p = await browser.newPage({
@@ -25,30 +25,29 @@ async function open(mobile) {
 async function shot(p, name) {
   if (process.env.SHOT_DIR) await p.screenshot({ path: process.env.SHOT_DIR + '/' + name + '.png' })
 }
-async function aim(p, angle) {
-  const initial = (await state(p)).game.me.yaw
-  if (initial >= angle) return
-  const turn = p.waitForRequest(
-    (r) =>
-      r.url() === base + '/api/action' && r.postDataJSON().type === 'move' && r.postDataJSON().yaw >= angle,
+async function aim(p) {
+  await act(p, 'move', { dx: 0, dz: 0, yaw: Math.PI })
+  await reloadGame(p)
+}
+
+async function emptyCan(p, mobile, room, prefix) {
+  const wall = room.paint[0].wall
+  const points = Array.from({ length: 32 }, (_, i) => [0.5 + i * 0.001, 0.47 + (i % 2) * 0.056])
+  let snapshot = await state(p)
+  for (let i = 0; i < 8 && snapshot.game.me.held.remaining > 0; i++) {
+    snapshot = await act(p, 'spray', { room: room.id, wall, points })
+  }
+  assert.equal(snapshot.game.me.held.remaining, 0)
+  await p.waitForResponse(
+    async (r) => r.url() === base + '/api/state' && (await r.json()).game.me.held.remaining === 0,
   )
-  await p.keyboard.down('ArrowRight')
-  try {
-    await turn
-  } finally {
-    await p.keyboard.up('ArrowRight')
-  }
-  await p.waitForTimeout(320)
-  if (await p.locator('canvas.painting').count()) {
-    const current = (await state(p)).game.me.yaw
-    const shift = (Math.PI - current) / 0.006
-    const x = p.viewportSize().width / 2
-    await p.mouse.move(x, 30)
-    await p.mouse.down({ button: 'right' })
-    await p.mouse.move(x + shift, 30, { steps: 6 })
-    await p.mouse.up({ button: 'right' })
-    await p.waitForTimeout(250)
-  }
+  await p.waitForTimeout(250)
+  await shot(p, prefix + '-empty')
+  const painted = snapshot.game.room.paint
+  if (mobile) await p.touchscreen.tap(195, 420)
+  else await p.mouse.click(550, 360)
+  await p.waitForTimeout(350)
+  assert.deepEqual((await state(p)).game.room.paint, painted)
 }
 async function drawLine(p, mobile) {
   const { width: w, height: h } = p.viewportSize()
@@ -109,8 +108,25 @@ try {
     else await p.keyboard.press('f')
     await p.waitForSelector('canvas.painting')
     assert.equal((await state(p)).game.me.held.kind, 'spray')
-    await aim(p, 2.96)
-    await aim(observer, 2.96)
+    await aim(p)
+    await aim(observer)
+    await p.bringToFront()
+    if (!mobile) {
+      await p.mouse.click(550, 360)
+      await p.waitForTimeout(250)
+      const before = (await state(p)).game.me.yaw
+      const moved = p.waitForRequest(
+        (r) =>
+          r.url() === base + '/api/action' &&
+          r.postDataJSON().type === 'move' &&
+          Math.abs(r.postDataJSON().yaw - before) > 0.05,
+      )
+      await p.mouse.move(610, 360)
+      await moved
+      await p.mouse.move(550, 360)
+      await p.waitForTimeout(250)
+      assert.equal((await state(p)).game.room.paint.length, 0)
+    }
     await shot(p, prefix + '-before')
     await drawLine(p, mobile)
     // Use the last acknowledged stroke, even on the software renderer.
@@ -147,6 +163,11 @@ try {
     await p.waitForFunction(() => document.getElementById('view').width !== 300)
     assert.deepEqual((await state(p)).game.room.paint, room.paint)
     await shot(p, prefix + '-reload')
+    if (!mobile) {
+      await p.mouse.click(550, 360)
+      await p.waitForTimeout(200)
+    }
+    await emptyCan(p, mobile, room, prefix)
     await p.close()
     await observer.close()
   }
