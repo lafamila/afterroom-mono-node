@@ -1,0 +1,20 @@
+{
+  "name": "afterroom-web-node",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.mjs",
+    "dev": "npm start",
+    "test": "node --test tests/*.test.mjs modeling/models.test.mjs",
+    "lint": "node scripts/check.mjs",
+    "test:browser": "node scripts/browser.mjs",
+    "test:auth": "node scripts/test-workspace-auth.mjs",
+    "dev:social": "node scripts/test-workspace-auth.mjs --play",
+    "onboarding": "node --env-file-if-exists=.env scripts/auth-onboarding.mjs",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}
