@@ -24,7 +24,7 @@
 | 환경 변수 | .env.example 참조. 브라우저에 비밀값 및 토큰 전송 금지 |
 
 ## 검토
-public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성. npm run lint, npm test, npm run test:browser, npm run test:auth 순으로 검증. 루트 계획은 ../.idea/AFTERROOM.md. 소스 직접 실행으로 빌드 산출물 없음.
+public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성. npm run lint, npm test, npm run test:browser, npm run test:auth 순으로 검증. 루트 계획은 ../.idea/completed/AFTERROOM.md. 소스 직접 실행으로 빌드 산출물 없음.
 
 ## Build Artifact Retention
 [.build-artifacts.json](.build-artifacts.json) 기준. Node는 소스 그대로 실행하며 별도 번들은 없다. Blender 모델 원본, 편집 스크립트와 웹 메시를 함께 유지한다. 플랫폼별 최신 검증 빌드만 보존하는 루트 원칙 25를 따른다.
