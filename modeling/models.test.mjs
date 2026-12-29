@@ -95,3 +95,17 @@ test('chalk protrudes from the carton and a white stick rests in front', async (
   }
   assert.ok(protrudes && loose)
 })
+
+test('the mobile LCD faces the player and keeps the backlight color', async () => {
+  const {positions: p, colors: c, normals: n} = await mesh('mobile')
+  const x = [], y = []
+  for (let i = 0; i < p.length; i += 3) {
+    if (c[i] === .369 && c[i+1] === .984 && c[i+2] === .843 && n[i+2] > .99) {
+      x.push(p[i])
+      y.push(p[i+1])
+      assert.ok(p[i+2] >= .043)
+    }
+  }
+  assert.ok(Math.max(...x) - Math.min(...x) >= .11)
+  assert.ok(Math.max(...y) - Math.min(...y) >= .06)
+})

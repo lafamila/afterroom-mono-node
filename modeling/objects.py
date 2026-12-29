@@ -514,3 +514,78 @@ def chalk():
             m.cyl('fffef8', x, top-.002, z, .0178, .004, .016, n=12)
     m.rod('fffdf5', (-.107, .017, .083), (.105, .017, .089), .017, n=12)
     return m.finish()
+
+
+def mobile():
+    """Chunky pocket handset with a stub antenna, raised dial pad and a backlit LCD."""
+    m = Model('mobile')
+    graphite, inset, trim, screen = '283137', '141c22', '69797c', '5efbd7'
+    # Two shells, a rubber gasket and a removable rear battery.
+    m.box(graphite, 0, .159, -.008, .16, .318, .056, .024, steps=3)
+    m.box('11171c', 0, .159, .007, .16, .315, .016, .007, steps=2)
+    m.box('414e56', 0, .159, .018, .156, .313, .034, .016, steps=3)
+    m.box(inset, 0, .122, -.034, .123, .209, .015, .007)
+    m.box('384449', 0, .123, -.04, .116, .199, .009, .004)
+    m.box(trim, 0, .214, -.045, .037, .009, .004, .001)
+    for i in range(4):
+        m.box(graphite, 0, .042+i*.01, -.045, .078, .003, .002)
+    for s in (-1, 1):
+        m.box(graphite, s*.077, .233, -.004, .011, .055, .019, .005)
+        m.disc('0d161c', .05*s, .266, -.036, .006, .004, 8)
+    m.cyl('13191b', -.052, .319, -.008, .018, .018, n=12)
+    m.cyl('34393b', -.052, .35, -.008, .014, .05, .012, n=12)
+    m.cyl(inset, -.052, .375, -.008, .012, .01, .009, n=12)
+    for i in range(3):
+        m.cyl(inset, -.052, .333+.006*i, -.008, .0142, .002, n=12)
+    # Earpiece vents and the faceplate surrounding the turquoise glass.
+    m.box(graphite, 0, .245, .033, .138, .129, .01, .005, steps=2)
+    for i in range(3):
+        m.box('0c1114', 0, .277+.008*i, .039, .064-.008*abs(1-i), .004, .003, .001)
+    m.box(trim, 0, .222, .038, .124, .078, .005, .002)
+    m.box(inset, 0, .222, .04, .119, .073, .004, .001)
+    m.box(screen, 0, .222, .042, .111, .064, .002)
+    # Signal bars and a low-resolution battery icon. No actual player data is baked in.
+    pixel = '16534e'
+    for i in range(4):
+        m.box(pixel, -.045+.007*i, .237+i*.002, .0435, .004, .004+i*.004, .001)
+    m.box(pixel, .034, .242, .0435, .026, .014, .001)
+    m.box(pixel, .049, .242, .0435, .004, .008, .001)
+    m.box(screen, .034, .242, .0445, .021, .009, .001)
+    for x in (.028, .035):
+        m.box(pixel, x, .242, .0455, .005, .008, .001)
+    for i, length in enumerate((.062, .038)):
+        m.box(pixel, -.044+length/2, .219-.01*i, .0435, length, .004, .001)
+    # Call, navigation and hang-up keys each sit proud of the casing.
+    for s, color in ((-1, '31bf72'), (1, 'dc4039')):
+        m.box(inset, .044*s, .162, .035, .044, .024, .009, .004)
+        m.box(color, .044*s, .162, .04, .039, .02, .008, .003, steps=2)
+        m.box('e5ecdb', .044*s, .163, .0445, .019, .003, .001, rot=(0, 0, s*.27))
+    m.disc(inset, 0, .162, .035, .018, .012)
+    m.disc('a2a99f', 0, .162, .041, .014, .006)
+    m.disc('455457', 0, .162, .045, .0085, .003)
+    # Seven-segment digits stay readable when the player holds the phone up.
+    keys = ('bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg', '*', 'abcdef', '#')
+    for i, segments in enumerate(keys):
+        x, y = (i%3-1)*.043, .126-(i//3)*.028
+        m.box('192225', x, y, .035, .039, .024, .009, .004)
+        m.box('a7aeaa', x, y, .04, .035, .021, .008, .003)
+        if segments == '*':
+            for angle in (0, tau/6, -tau/6):
+                m.box(inset, x, y, .0445, .002, .013, .001, rot=(0, 0, angle))
+        elif segments == '#':
+            for s in (-1, 1):
+                m.box(inset, x+.003*s, y, .0445, .002, .014, .001)
+                m.box(inset, x, y+.003*s, .0445, .013, .002, .001)
+        else:
+            for segment, dx, dy in (('a', 0, 2), ('b', 1, 1), ('c', 1, -1), ('d', 0, -2),
+                                    ('e', -1, -1), ('f', -1, 1), ('g', 0, 0)):
+                if segment in segments:
+                    m.box(inset, x+.004*dx, y+.003*dy, .0445,
+                          .002 if dx else .009, .006 if dx else .002, .001)
+    for i in (-1, 0, 1):
+        m.disc(inset, .009*i, .018, .035, .0025, .003, 8)
+    obj = m.finish()
+    glass = obj.data.materials[screen].node_tree.nodes['Principled BSDF']
+    glass.inputs['Emission Color'].default_value = glass.inputs['Base Color'].default_value
+    glass.inputs['Emission Strength'].default_value = 1.1
+    return obj
