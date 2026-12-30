@@ -34,7 +34,7 @@ node --test modeling/models.test.mjs
 
 ## 탐사원과 소지품
 
-[explorer.py](explorer.py)는 탐사원 본체와 장비를 만들고, [grips.py](grips.py)는 양팔의 기본 자세와 물건을 드는 오른팔 자세 5개를 만든다. 오른쪽은 탐사원 좌표의 −X 방향이다. 모든 팔은 본체와 같은 원점을 사용한다. 대체 팔은 Blender의 뷰포트와 스튜디오 렌더에서 숨겨 두었다.
+[explorer.py](explorer.py)는 탐사원 본체와 장비를 만들고, [grips.py](grips.py)는 양팔의 기본 자세와 물건을 드는 오른팔 자세 5개, 검지를 뻗은 왼손을 만든다. 오른쪽은 탐사원 좌표의 −X 방향이다. 모든 팔은 본체와 같은 원점을 사용한다. 대체 팔은 Blender의 뷰포트와 스튜디오 렌더에서 숨겨 두었다.
 
 | 메시 | 물체 | 접촉 위치 |
 |---|---|---|
@@ -43,8 +43,20 @@ node --test modeling/models.test.mjs
 | `gripPalm` | 수첩, 분필, 자명종 | 위를 향한 손바닥과 손가락, 자명종의 두 발 |
 | `gripHandle` | 라디오 | 상단 가로 손잡이 |
 | `gripChair` | 의자 | 두꺼운 등받이 위쪽 모서리 |
+| `pointHand` | 방향 가리키기 | 왼쪽 팔꿈치와 손목의 기존 소매 |
 
-- 빈손일 때는 `player.json`을 끝까지 그린다. 소지품이 있으면 `restArmFirst`개까지의 **인덱스**를 그리고 해당 오른팔과 소지품을 같은 몸체 변환으로 이어 그린다. 물체의 원점과 배율은 [player.mjs](../public/graphics/player.mjs)의 `grips`에 둔다.
+- 일반 자세에서 빈손일 때는 `player.json`을 끝까지 그린다. 소지품이 있으면 `restArmFirst`개까지의 **인덱스**를 그리고 해당 오른팔과 소지품을 같은 몸체 변환으로 이어 그린다. 물체의 원점과 배율은 [player.mjs](../public/graphics/player.mjs)의 `grips`에 둔다.
 - [geometry.py](geometry.py)의 `m.zone`과 `m.limb`는 부품을 추가할 때 선택한다. Blender의 `dye.*`와 `limb.*` 정점 그룹은 JSON에서 `dyeZones`와 `limbs`로 내보낸다. 각 그룹은 `[첫 정점, 정점 수]` 쌍의 목록이다. 재질이나 법선이 달라져 분할된 정점도 원래 그룹에 포함한다.
 - `sockets`는 탐사원 좌표의 관절과 장비 부착점 15개다. 머리 위·얼굴·가슴·벨트·등의 위치, 양쪽 어깨·팔꿈치·골반·무릎·어깨 패치의 위치를 담는다. 염색 영역과 부착점은 렌더링 및 후속 장비 제작을 위한 정보다.
 - 모델 검사에서는 실제 게임의 배율과 위치를 사용한다. 소지품 표면과 장갑의 접촉점이 3mm 이내인지, 기본 오른팔만 안전하게 빼고 교체할 수 있는지, 염색과 관절 범위가 겹치거나 빠지지 않는지 검사한다.
+
+## 제스처
+
+[동작 계산](../public/graphics/gestures.mjs)과 [게임 셰이더](../public/graphics/program.mjs)가 걷는 자세에 어깨·팔꿈치·무릎, 허리와 목 회전을 더한다. 후드부터 등 장비 바로 전까지의 정점은 머리와 함께 움직인다. 소지품에는 장갑과 같은 상체 회전을 적용한다.
+
+기본 왼팔과 오른팔의 아래쪽 메시가 그 순서대로 인덱스 배열 끝에 와야 한다. 가리킬 때는 왼쪽 아래팔만 `pointHand.json`으로 바꾼다. [왼손 전용 생성기](mcp_point_hand.py)로 다른 모델에 영향을 주지 않고 이 한 파일만 다시 생성할 수 있다.
+
+```sh
+../.dev/puff-rush/mcp-env/bin/python -B modeling/mcp_point_hand.py
+node --test modeling/models.test.mjs tests/gesture-render.test.mjs
+```

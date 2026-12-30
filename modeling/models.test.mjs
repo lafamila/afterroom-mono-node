@@ -10,6 +10,7 @@ async function mesh(name) {
 
 const arms = Object.fromEntries(Object.values(grips).map(({mesh}) => [mesh, {arm: true}]))
 const fixtures = {
+  pointHand: {pointing: true},
   lever: {bounds: [[-.2, .025], [-.025, .025], [-.066, .025]]},
   pushBar: {bounds: [[-.48, .48], [-.041, .041], [-.0325, .0325]]},
 }
@@ -31,7 +32,9 @@ for (const [name, spec] of Object.entries({...kinds, ...fixtures, ...arms, spray
       const length = Math.hypot(n[i], n[i + 1], n[i + 2])
       assert.ok(Math.abs(length - 1) < .001, 'Normals must be unit vectors')
     }
-    if (spec.arm) {
+    if (spec.pointing) {
+      assert.ok(min > .67 && min < .70 && max < 1.16, 'Index must extend below the closed fist')
+    } else if (spec.arm) {
       assert.ok(min > .82 && max < 1.25, 'Forearms must stay in the elbow/hand range')
     } else if (spec.bounds) {
       const bounds = [0, 1, 2].map(axis => {
@@ -203,6 +206,37 @@ test('explorer sockets, dye groups and the right forearm draw boundary agree', a
     assert.deepEqual(Object.keys(arm.dyeZones).sort(), ['gloves', 'suit', 'trim'])
     membership(arm.dyeZones, arm.positions.length / 3)
   }
+})
+
+test('pointHand replaces only the left resting forearm and keeps the sealed sleeve', async () => {
+  const player = await mesh('player'), arm = await mesh('pointHand')
+  const [start, count] = player.limbs.leftArm.at(-1)
+  const inForearm = i => i >= start && i < start + count
+  const first = player.indices.findIndex(inForearm)
+  assert.ok(first > 0 && first % 3 === 0)
+  assert.ok(player.indices.slice(first, player.restArmFirst).every(inForearm))
+  assert.equal(player.indices.findLastIndex(inForearm), player.restArmFirst - 1)
+  assert.deepEqual(arm.limbs, {leftArm: [[0, arm.positions.length / 3]]})
+  const dye = membership(arm.dyeZones, arm.positions.length / 3)
+  const restDye = membership(player.dyeZones, player.positions.length / 3)
+  // Blender exports the gathered sleeve and all five cuff bands before the palm.
+  const cuff = 408
+  for (const key of ['positions', 'colors', 'normals']) {
+    assert.deepEqual(arm[key].slice(0, 3*cuff), player[key].slice(3*start, 3*(start+cuff)))
+  }
+  assert.deepEqual(dye.slice(0,cuff), restDye.slice(start,start+cuff))
+  assert.deepEqual(new Set(dye.slice(cuff)), new Set(['gloves']))
+  const end = arm.indices.findIndex(i => i >= cuff)
+  assert.ok(end > 0 && end % 3 === 0)
+  assert.deepEqual(arm.indices.slice(0,end), player.indices.slice(first,first+end).map(i => i-start))
+
+  const points = Array.from({length: arm.positions.length/3}, (_, i) => arm.positions.slice(i*3, i*3+3))
+  const index = points.filter(([,y]) => y < .734)
+  assert.ok(index.length >= 16 && index.every(([x,,z]) => Math.hypot(x-.304,z-.117) < .016))
+  for (const z of [.088, .062, .036]) {
+    assert.ok(points.some(([x,y,d]) => x < .30 && y < .765 && Math.abs(d-z) < .009), 'Curled knuckle')
+  }
+  assert.ok(points.some(([x,y,z]) => x < .235 && y < .8 && z > .08), 'Thumb closes toward the palm')
 })
 
 // Match an actual sampled point to the face underneath it, even on broad flat surfaces

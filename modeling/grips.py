@@ -1,4 +1,4 @@
-"""Right forearm replacements. Pose coordinates are in the player's Y-up frame."""
+"""Forearm replacements. Pose coordinates are in the player's Y-up frame."""
 from math import copysign, cos, sin, tau
 
 import bmesh
@@ -101,6 +101,29 @@ def rest_arm(m, side=-1):
                                 (-.039*side, -.053, .029), (-.032*side, -.062, .02)], .017)
 
 
+def point(m):
+    """Left glove in its hanging bind pose. Palm faces the thigh, thumb toward +Z."""
+    x = .296
+    sleeve(m, 1, (x, .86, .054))
+    loft(m, PAD, [((x, y, z), w, d) for y, z, w, d in (
+        (.882, .052, .036, .037), (.843, .062, .04, .05),
+        (.808, .074, .039, .054), (.786, .076, .032, .05))], power=.76)
+    # Keep the distal phalanges in line with -Y even when the elbow is bent.
+    finger(m, (x, 0, .114), [(.009, .813, 0), (.01, .781, .002),
+                              (.009, .747, .003), (.008, .72, .003), (.008, .697, .003)], .014)
+    # Successively shorter fingers curve around the palm, toward -X then back up.
+    for i, z in enumerate((.088, .062, .036)):
+        low = (.752, .756, .764)[i]
+        finger(m, (x, 0, z), [(.016, .807, 0), (.021, .784, 0),
+                              (.015, low+.011, 0), (.002, low, 0),
+                              (-.017, low-.001, .001), (-.031, low+.01, .002),
+                              (-.035, low+.028, .002), (-.029, low+.044, .003)], .0135-i*.0007)
+    # Thumb comes from the radial side of the wrist and rests on the middle finger.
+    finger(m, (x, 0, 0), [(-.019, .834, .095), (-.036, .815, .12),
+                           (-.048, .794, .127), (-.054, .777, .112),
+                           (-.054, .77, .089)], .017)
+
+
 def grasp(m, mobile):
     """Fingers fold around the left side and oppose the thumb on the right."""
     sleeve(m, -1, (-.3, 1.104, .248))
@@ -164,7 +187,8 @@ def variants():
                        ('gripMobile', lambda m: grasp(m, True)),
                        ('gripPalm', palm),
                        ('gripHandle', lambda m: hook(m, False)),
-                       ('gripChair', lambda m: hook(m, True))]:
+                       ('gripChair', lambda m: hook(m, True)),
+                       ('pointHand', point)]:
         m = Model(name)
         pose(m)
         obj = m.finish()
