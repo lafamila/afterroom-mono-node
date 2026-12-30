@@ -183,25 +183,18 @@ test('a departed explorer no longer blocks the call, but a phone answer is still
   assert.equal(g.result, 'win')
 })
 
-test('the original tutorial exit stays open and the practice phone cannot finish or settle the game', () => {
+test('tutorial completion requires answering the goal telephone, not using the portable mobile', () => {
   const g = session(1, { tutorial: true }), [p] = g.players
   g.ops.finish = () => assert.fail('practice cannot pay out rewards')
   const room = g.view(p.id, start).room
   const exit = room.doors.find(d => d.id === '0-0')
   assert.ok(exit && !exit.locked)
-  const sample = phone(g, p)
-  Object.assign(p, { x: sample.x - 3.01, z: sample.z })
-  assert.equal(phone(g, p).ringing, false)
-  assert.throws(() => g.act(p.id, { type: 'answer', id: sample.id }, start), { status: 400 })
-  p.x = sample.x - 2.99
-  assert.equal(phone(g, p).ringing, true)
-  assert.throws(() => g.act(p.id, { type: 'answer', id: sample.id }, start), { status: 400 })
-  approach(p, sample)
-  assert.equal(phone(g, p).ringing, true)
-  g.act(p.id, { type: 'answer', id: sample.id }, start + 1)
+  const mobile = g.objects(p).find(o => o.kind === 'mobile')
+  approach(p, mobile)
+  for (const id of [mobile.id, '0-phone', '1-phone']) {
+    assert.throws(() => g.act(p.id, { type: 'answer', id }, start), { status: 400 })
+  }
   assert.equal(g.result, null)
-  assert.equal(phone(g, p, start + 1).ringing, false)
-  assert.deepEqual(g.loot, [])
   const can = g.objects(p).find(o => o.kind === 'spray')
   use(g, p, can, 'pickup', start + 2)
   use(g, p, exit, 'door', start + 3)
@@ -211,7 +204,7 @@ test('the original tutorial exit stays open and the practice phone cannot finish
   assert.ok(goal.goal)
   assert.deepEqual(goal.doors.map(d => d.id), ['1-0'])
   const receiver = phone(g, p, start + 3)
-  assert.notEqual(receiver.id, sample.id)
+  assert.equal(receiver.id, '1-phone')
   assert.equal(receiver.ringing, true)
   use(g, p, receiver, 'answer', start + 4)
   assert.equal(g.result, 'win')

@@ -130,7 +130,7 @@ export function tutorialWorld(seed=Math.random()) {
     prop(0,'radio',-2.6,.6,.45),prop(0,'spray',2.6,.6,-.45),
     prop(0,'chair',-5.8,-1,.8),prop(0,'lamp',5.8,-1,-.8),
     prop(0,'notebook',-2.6,-2.4,.4),prop(0,'clock',2.6,-2.4,-.4),
-    prop(0,'chalk',-3,-4.15,.4),prop(0,'board',-3.6,-5.6,.4),prop(0,'phone',3.6,-5.6,-.4),
+    prop(0,'chalk',-3,-4.15,.4),prop(0,'board',-3.6,-5.6,.4),
     prop(1,'phone',0,1.5,Math.PI),
     prop(2,'cabinet',-1.45,-2.65,2.4),prop(2,'lamp',1.25,-2.8,-2.4),
     prop(2,'notebook',-1.8,-.85,2.6),prop(2,'spray',1.65,-.6,-2.6),

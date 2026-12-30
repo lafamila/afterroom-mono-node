@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { gameServer } from '../server/http.mjs'
 import { catalog } from '../public/catalog.mjs'
-import { distance, fits, kinds } from '../public/rules.mjs'
+import { distance, fits } from '../public/rules.mjs'
 
 async function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'afterroom-rewards-'))
@@ -139,7 +139,8 @@ test('tutorial uses a private room, never consumes stock, and cannot mint reward
   assert.match(practice.lobby.settings.seed, /^[A-Z2-9]{6}$/)
   assert.equal((await user()).lobby.settings.seed, practice.lobby.settings.seed)
   assert.deepEqual(practice.game.room.doors.map(d => [d.id, !!d.locked]), [['0-0', false], ['0-1', true]])
-  assert.deepEqual(new Set(practice.game.objects.map((o) => o.kind)), new Set(Object.keys(kinds)))
+  assert.ok(!practice.game.objects.some((o) => o.kind === 'phone'))
+  assert.ok(practice.game.objects.some((o) => o.kind === 'mobile'))
   assert.deepEqual(practice.game.me.bag, [])
   await other('join', { code: practice.lobby.code }, 400)
   await user('deploy', { slot: 0 }, 400)

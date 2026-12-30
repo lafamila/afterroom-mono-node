@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Game } from '../server/game.mjs'
-import { fits, kinds, reachable } from '../public/rules.mjs'
+import { distance, fits, kinds, reachable } from '../public/rules.mjs'
 import { FLOOR } from '../public/walls.mjs'
 
 function tutorial(seed = 'practice') {
@@ -45,6 +45,22 @@ function tutorial(seed = 'practice') {
 function openDoors(view) {
   return view.room.doors.filter(d => !d.locked).map(d => d.id).sort()
 }
+
+test('the tutorial reserves the telephone for the goal and keeps every prop clear of the walls and doors', () => {
+  const { g, view } = tutorial()
+  const { rooms, origins } = g.world
+  const practice = Object.keys(kinds).filter(kind => kind !== 'phone')
+  assert.deepEqual(view().objects.map(o => o.kind).sort(), practice.sort())
+  for (const room of rooms) {
+    const items = origins.filter(o => o.room === room.id)
+    assert.equal(items.filter(o => o.kind === 'phone').length, room.goal ? 1 : 0)
+    for (const item of items) {
+      const radius = kinds[item.kind].radius
+      assert.ok(fits(room, items.filter(o => o !== item), item, radius), 'overlap at ' + item.id)
+      assert.ok(room.doors.every(d => distance(d, item) > radius + 1.6), 'blocked door near ' + item.id)
+    }
+  }
+})
 
 test('tutorial side exits cannot be guessed, reached remotely or opened by unrelated appliances', () => {
   const { g, p, view, item, use, act, toggle } = tutorial()

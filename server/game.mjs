@@ -332,10 +332,6 @@ export class Game {
     requireRule(item&&(held||reachable(room,p,item)),'물건에 가까이 다가가세요.')
     const kind=kinds[item.kind]
     if(a.type==='answer'&&item.kind==='phone') {
-      if(this.tutorial&&!room.goal) {
-        this.change(p,item,{answered:true},now,'answer')
-        return
-      }
       requireRule(room.goal&&this.ringing(),'지금은 신호가 없습니다.')
       const loot=this.tutorial?[]:recoveredItems(this.players)
       if(!this.tutorial) this.ops.finish?.(this.players.map(({id,name})=>({id,name})),this.coins,loot,now)
@@ -467,6 +463,7 @@ export class Game {
     const {rooms}=this.world
     const mural=this.paint[+me.past].get(me.room)
     const room=this.visibleRoom(me)
+    const ringing=room.goal&&this.ringing()
     me.chat=me.chat.filter(m=>m.until>now)
     me.events=me.events.filter(m=>m.until>now)
     return {
@@ -475,8 +472,7 @@ export class Game {
       room:{...room,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{x:me.x,z:me.z,yaw:me.yaw,held:me.held,bag:me.bag,jumps:me.jumps},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
         .map(p=>({id:p.id,name:p.name,x:p.x,z:p.z,yaw:p.yaw,held:p.held})),
-      objects:this.objects(me).map(o=>displayObject(o,this.layers[+me.past],rooms[me.room].goal?
-        this.ringing():this.tutorial&&!o.answered&&distance(o,me)<3)),chat:me.chat,events:me.events
+      objects:this.objects(me).map(o=>displayObject(o,this.layers[+me.past],ringing)),chat:me.chat,events:me.events
     }
   }
 }

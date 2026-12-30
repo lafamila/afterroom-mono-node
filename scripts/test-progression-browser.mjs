@@ -95,7 +95,8 @@ async function startTutorial(page) {
       ['0-1', true],
     ],
   )
-  assert.deepEqual(new Set(game.objects.map((o) => o.kind)), new Set(Object.keys(kinds)))
+  const practice = Object.keys(kinds).filter((kind) => kind !== 'phone')
+  assert.deepEqual(game.objects.map((o) => o.kind).sort(), practice.sort())
 }
 
 async function tutorial(a) {
