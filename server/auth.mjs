@@ -152,23 +152,35 @@ export function createAuth(env = process.env, db = null) {
     }, fallback);
   }
 
-  // Older OhAuth releases only support interactive authorization. Never redirect
-  // a guest to an unsupported provider or take endpoints from discovery.
-  async function supportsSilentLogin() {
+  // A provider may support passive login while this client is still unregistered.
+  // Check the anonymous response before sending a guest away from the game.
+  async function checkPassiveLogin() {
+    const signal = AbortSignal.timeout(Math.min(config.timeoutMs, 1800));
+    const metadata = await request(config.discoveryUrl, { signal });
+    if (!metadata.ok) {
+      await metadata.body?.cancel();
+      return false;
+    }
+    const doc = await metadata.json();
+    if (doc?.issuer !== config.issuerUrl || !Array.isArray(doc.prompt_values_supported) ||
+      !doc.prompt_values_supported.includes('none')) return false;
+
+    const probe = new URL('/oauth/authorize', config.tokenUrl);
+    probe.search = new URL(login({}, true)).search;
+    const response = await request(probe, { signal });
+    await response.body?.cancel();
+    if (![302, 303].includes(response.status)) return false;
+    const callback = new URL(response.headers.get('location'));
+    return callback.origin + callback.pathname === config.redirectUri &&
+      callback.searchParams.get('error') === 'login_required' &&
+      callback.searchParams.get('state') === probe.searchParams.get('state');
+  }
+
+  function supportsSilentLogin() {
     if (!config.enabled) return false;
     if (Date.now() >= discoveryUntil) {
       discoveryUntil = Date.now() + 60_000;
-      discovery = request(config.discoveryUrl, {
-        signal: AbortSignal.timeout(Math.min(config.timeoutMs, 1500)),
-      }).then(async response => {
-        if (!response.ok) {
-          await response.body?.cancel();
-          return false;
-        }
-        const doc = await response.json();
-        return doc?.issuer === config.issuerUrl && Array.isArray(doc.prompt_values_supported) &&
-          doc.prompt_values_supported.includes('none');
-      }).catch(() => false);
+      discovery = checkPassiveLogin().catch(() => false);
     }
     return discovery;
   }

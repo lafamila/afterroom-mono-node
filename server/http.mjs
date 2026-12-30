@@ -273,14 +273,18 @@ export function gameServer(env = process.env) {
         res.writeHead(200, { 'Content-Type': type, 'Cache-Control': file === '/index.html' ? 'no-store' : 'no-cache' })
         return res.end(data)
       }
+      const signedOut = /(?:^|; *)afterroomSignedOut=1(?:;|$)/.test(req.headers.cookie ?? '')
       const home = (path === '/' || path === '/index.html') && req.method === 'GET' &&
         auth.enabled && req.headers.accept?.includes('text/html') &&
         (!req.headers['sec-fetch-dest'] || req.headers['sec-fetch-dest'] === 'document') &&
-        !url.searchParams.has('error') && !/(?:^|; *)afterroomSignedOut=1(?:;|$)/.test(req.headers.cookie ?? '')
+        !url.searchParams.has('error') && url.searchParams.get('guest') !== '1' && !signedOut
       if (!home && !path.startsWith('/api/') && !path.startsWith('/auth/')) return await serveFile()
       let key = req.headers.cookie?.match(/(?:^|; *)afterroom=([\w-]{32})(?:;|$)/)?.[1]
       // A late poll from another tab must not replace the freshly rotated login cookie.
-      requireRule(!retired.has(key), '세션이 변경되었습니다.', 401)
+      if (retired.has(key)) {
+        if (home) return await serveFile()
+        return json({ error: '세션이 변경되었습니다.' }, 401)
+      }
       let s = sessions.get(key)
       let guestCookie
       let secret = req.headers.cookie?.match(/(?:^|; *)afterroomGuest=([\w-]{32})(?:;|$)/)?.[1]
@@ -299,8 +303,7 @@ export function gameServer(env = process.env) {
         if (account) sessions.set(key, s)
       }
       function rotate(signedIn = false) {
-        if (signedIn) retired.set(key, Date.now() + 30000)
-        sessions.delete(key)
+        if (sessions.delete(key)) retired.set(key, Date.now() + 30000)
         key = token()
         sessions.set(key, s)
         res.setHeader(
@@ -328,6 +331,7 @@ export function gameServer(env = process.env) {
       }
       requireRule(++s.rate <= 55, '잠시 후 다시 시도하세요.', 429)
       if (home) {
+        if (s.oidcTransaction?.expiresAt <= s.active) delete s.oidcTransaction
         const available = () => current() && !s.account && !s.lobby && !s.oidcTransaction
         if (available() && !(s.autoAfter > Date.now())) {
           s.autoAfter = Date.now() + 60000
@@ -342,6 +346,10 @@ export function gameServer(env = process.env) {
       if (path === '/auth/callback' && req.method === 'GET') {
         try {
           const silent = s.oidcTransaction?.silent
+          if (silent && signedOut) {
+            delete s.oidcTransaction
+            return redirect('/')
+          }
           const account = await auth.callback(s, url)
           if (!account) {
             s.autoAfter = Date.now() + 60000

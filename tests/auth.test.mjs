@@ -197,6 +197,7 @@ test('only a supported issuer can start one passive login from a top-level game 
   });
   const cookie = res => res.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
   assert.equal((await page('/?error=cancelled')).status, 200);
+  assert.equal((await page('/?guest=1')).status, 200);
   assert.equal((await page('/', 'afterroomSignedOut=1')).status, 200);
   assert.equal((await page('/api/state')).status, 200);
 
@@ -214,6 +215,14 @@ test('only a supported issuer can start one passive login from a top-level game 
   assert.equal((await (await page('/api/state', jar)).json()).me.role, 'guest');
   assert.equal(fixture.refreshRequests, 0);
 
+  const paused = await page('/');
+  const pausedParams = new URL(paused.headers.get('location')).searchParams;
+  const optedOut = cookie(paused) + '; afterroomSignedOut=1';
+  const cancelled = await page('/auth/callback?code=valid&state=' + pausedParams.get('state'), optedOut);
+  assert.equal(cancelled.headers.get('location'), '/');
+  assert.equal(cancelled.headers.has('set-cookie'), false);
+  assert.equal((await (await page('/api/state', optedOut)).json()).me.role, 'guest');
+
   const manual = await page('/auth/login', jar);
   assert.equal(new URL(manual.headers.get('location')).searchParams.has('prompt'), false);
   const next = await page('/index.html');
@@ -224,7 +233,20 @@ test('only a supported issuer can start one passive login from a top-level game 
   assert.equal((await page('/', cookie(signed))).status, 200);
   assert.equal((await (await page('/api/state', cookie(signed))).json()).me.id, 'account-1');
 
-  for (const mode of ['legacy', 'wrong-discovery']) {
+  // An interrupted redirect must not suppress SSO for the rest of the browser session.
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const abandoned = await page('/');
+  const abandonedJar = cookie(abandoned);
+  now += 65_000;
+  assert.equal((await page('/', abandonedJar)).status, 200, 'preserve a live transaction in another tab');
+  now += 240_000;
+  const retry = await page('/', abandonedJar);
+  assert.equal(retry.status, 303, 'retry when the earlier transaction has expired');
+  assert.notEqual(new URL(retry.headers.get('location')).searchParams.get('state'),
+    new URL(abandoned.headers.get('location')).searchParams.get('state'));
+
+  for (const mode of ['legacy', 'wrong-discovery', 'disabled-client', 'untrusted-callback', 'mismatched-state']) {
     fixture.mode = mode;
     assert.equal(await createAuth(fixture.env).supportsSilentLogin(), false);
   }
@@ -326,7 +348,15 @@ test('persistent OhAuth session resumes once across concurrent requests and cann
   assert.equal(fixture.lastRefreshToken, 'refresh-1');
   assert.equal((await (await request('/api/action', {type: 'logout'})).json()).me.id, guest.id);
   assert.equal(fixture.authRevocations, 1);
-  jar.set('afterroom', signedIn);
+  const staleCookie = 'afterroom=' + signedIn;
+  const otherTab = await fetch(base + '/', {
+    redirect: 'manual', headers: { cookie: staleCookie, accept: 'text/html' },
+  });
+  assert.equal(otherTab.status, 200);
+  assert.equal(otherTab.headers.has('set-cookie'), false);
+  const discarded = await fetch(base + '/api/state', { headers: { cookie: staleCookie } });
+  assert.equal(discarded.status, 401);
+  assert.equal(discarded.headers.has('set-cookie'), false);
   assert.equal((await state()).me.id, guest.id);
   assert.equal(fixture.refreshRequests, 2);
   await login();
@@ -357,6 +387,8 @@ test('persistent OhAuth session resumes once across concurrent requests and cann
   await start();
   fixture.mode = 'unavailable';
   assert.equal((await (await request('/api/action', { type: 'logout' })).json()).me.id, guest.id);
+  await stop();
+  await start();
   jar.set('afterroom', previousCookie);
   assert.equal((await state()).me.id, guest.id);
   assert.equal(fixture.refreshRequests, 6);
@@ -405,6 +437,18 @@ async function fixtureServer(options = {}) {
         issuer: fixture.mode === 'wrong-discovery' ? 'https://unexpected.invalid' : fixture.origin,
         prompt_values_supported: fixture.mode === 'legacy' ? ['select_account'] : ['select_account', 'none'],
       });
+    }
+    if (url.pathname === '/oauth/authorize') {
+      assert.equal(request.headers.cookie, undefined);
+      assert.equal(request.headers.authorization, undefined);
+      assert.equal(url.searchParams.get('prompt'), 'none');
+      if (fixture.mode === 'disabled-client') return json(response, 400, {error: 'unauthorized_client'});
+      const destination = new URL(fixture.mode === 'untrusted-callback'
+        ? 'https://other.invalid/auth/callback' : url.searchParams.get('redirect_uri'));
+      destination.searchParams.set('state', fixture.mode === 'mismatched-state' ? 'wrong' : url.searchParams.get('state'));
+      destination.searchParams.set('error', 'login_required');
+      response.writeHead(302, { location: destination.href }).end();
+      return;
     }
     if (url.pathname === '/oauth/jwks') {
       if (fixture.mode === 'keys-unavailable') return json(response, 503, {});

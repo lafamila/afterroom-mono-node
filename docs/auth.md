@@ -47,9 +47,9 @@ PUBLIC_ORIGIN=https://room.lafamila.xyz node scripts/auth-onboarding.mjs > /tmp/
 
 ### OhAuth 로그인만 남아 있는 경우
 
-홈을 직접 연 브라우저에 게임 로그인 기록이 없으면, 서버가 OhAuth의 공개 설정에서 [OpenID Connect의 비대화형 로그인](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest) 지원 여부를 확인한다. `prompt_values_supported`에 `none`이 있으면 최상위 브라우저에서 `prompt=none`으로 이동한다. 기존과 같은 콜백·PKCE·state·nonce·토큰 검증을 통과한 계정만 사용한다. OhAuth 쿠키는 게임에서 읽지 않는다.
+홈을 직접 연 브라우저에 게임 로그인 기록이 없으면, 서버가 OhAuth의 공개 설정에서 [OpenID Connect의 비대화형 로그인](https://openid.net/specs/openid-connect-core-1_0.html#AuthRequest) 지원 여부를 확인한다. `prompt_values_supported`에 `none`이 있고, 쿠키가 없는 서버의 확인 요청이 등록된 콜백으로 정상 복귀할 때만 최상위 브라우저에서 `prompt=none`으로 이동한다. 기존과 같은 콜백·PKCE·state·nonce·토큰 검증을 통과한 계정만 사용한다. OhAuth 쿠키는 게임에서 읽지 않는다.
 
-OhAuth 세션이 없거나 추가 확인이 필요하면 로그인 화면으로 강제 이동하지 않고 게임 홈의 게스트로 돌아온다. 직접 로그아웃한 경우에는 같은 브라우저의 자동 로그인을 최대 7일간 중지하고 명시적으로 다시 로그인하면 해제한다. 진행 중인 대기실, 경기, API 폴링, 콜백 오류에서는 자동 로그인을 시작하지 않는다. 구형 Auth이거나 지원 여부를 확인할 수 없으면 기존 로그인 버튼을 사용한다.
+OhAuth 세션이 없거나 추가 확인이 필요하면 로그인 화면으로 강제 이동하지 않고 게임 홈의 게스트로 돌아온다. 직접 로그아웃한 경우에는 같은 브라우저의 자동 로그인을 최대 7일간 중지하고 명시적으로 다시 로그인하면 해제한다. 진행 중인 대기실, 경기, API 폴링, 콜백 오류에서는 자동 로그인을 시작하지 않는다. 구형 Auth이거나 지원 여부를 확인할 수 없으면 기존 로그인 버튼을 사용한다. `/?guest=1`로 열면 해당 페이지에서 자동 인증 시도를 건너뛴다. 이미 로그인한 사용자는 프로필에서 로그아웃할 수 있다.
 
 ## 친구와 게임 초대
 
