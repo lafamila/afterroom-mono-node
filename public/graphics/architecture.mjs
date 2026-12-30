@@ -261,8 +261,9 @@ export function buildRoom(room) {
       lights.push([x, height - .13, z, .92 + random() * .24, ...rgb(tint)])
     }
   }
+  const fixtureCount = lights.length
   const handles = room.doors.map(door => makeDoor(mesh, effects, door, room, lights))
-  return { mesh, effects, lights, handles }
+  return { mesh, effects, lights, handles, fixtureCount }
 }
 
 // Each non-overlapping floor cell gets a clip rectangle in the same room-wide

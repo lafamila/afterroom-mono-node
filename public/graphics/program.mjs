@@ -18,6 +18,7 @@ uniform mat3 view;
 uniform vec2 lens;
 uniform vec4 pose;
 uniform float roll;
+uniform vec2 warning; // red light intensity, view roll in radians
 uniform vec3 state; // scale, carry mode (-1: stowed note), active lamp/phone
 uniform vec3 joints[8];  // hip/knee pairs then shoulder/elbow pairs
 uniform vec2 gait[4];
@@ -96,6 +97,10 @@ void main() {
     world = eye + transpose(view) * p;
     n = transpose(view) * vec3(n.xy, -n.z);
   }
+  if (state.y < .5 && warning.y != 0.) {
+    float rc = cos(warning.y), rs = sin(warning.y);
+    p.xy = mat2(rc, rs, -rs, rc) * p.xy;
+  }
   gl_Position = vec4(p.xy * lens, p.z * 1.0012 - .05003, p.z);
   depth = p.z;
   actorNormal = n;
@@ -103,7 +108,7 @@ void main() {
   cloth = position;
   paintUv = normal.y > .5 ? world.xz : vec2(world.x + world.z, world.y);
   uv = tex.xy;
-  light = vec3(.245, .23, .205) + .052 * n.y;
+  light = mix(vec3(.245, .23, .205), vec3(.31, .095, .078), warning.x) + .052 * n.y;
   for (int i = 0; i < count; i++) {
     vec3 l = lamps[i].xyz - world;
     float d2 = dot(l,l);
@@ -117,6 +122,8 @@ void main() {
   if (state.y > .5) light = max(light,vec3(.86,.77,.68));
   if (layer >= ${TextLayer.board}) light = max(light, vec3(.87,.83,.76));
   if (layer >= ${TextLayer.names}) light = vec3(1.0);
+  if (layer == -6) albedo = mix(albedo, vec3(1.2, .08, .05), warning.x);
+  if (layer == -4 && normal.y > .9) albedo *= mix(vec3(1.), vec3(1.8, .16, .12), warning.x);
 }`
 
 const fragment = `#version 300 es
@@ -241,7 +248,7 @@ export function program(gl) {
   if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result))
   gl.useProgram(result)
   const locations = {}
-  for (const key of ['eye', 'view', 'lens', 'pose', 'roll', 'state', 'joints', 'gait', 'dyes', 'count', 'lamps', 'hues', 'time', 'tiles', 'textAtlas', 'resolution']) {
+  for (const key of ['eye', 'view', 'lens', 'pose', 'roll', 'warning', 'state', 'joints', 'gait', 'dyes', 'count', 'lamps', 'hues', 'time', 'tiles', 'textAtlas', 'resolution']) {
     locations[key] = gl.getUniformLocation(result, key)
   }
   gl.uniform1i(locations.tiles, 0)

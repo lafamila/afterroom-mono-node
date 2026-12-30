@@ -88,7 +88,7 @@ export async function createScene(canvas) {
   gl.clearColor(.12, .11, .07, 1)
   const lamps = new Float32Array(lightCapacity * 4), hues = new Float32Array(lightCapacity * 3)
   const motion = new Map()
-  let current, shell, effects, lights, paint, paintKey, handles = []
+  let current, shell, effects, lights, paint, paintKey, handles = [], fixtureCount
 
   function syncRoom(room) {
     const key = roomGeometryKey(room)
@@ -99,6 +99,7 @@ export async function createScene(canvas) {
     shell = upload(gl, built.mesh)
     effects = upload(gl, built.effects)
     lights = built.lights
+    fixtureCount = built.fixtureCount
     handles = built.handles
     motion.clear()
     current = key
@@ -171,6 +172,8 @@ export async function createScene(canvas) {
     gl.uniform3f(u.eye, camera.x, eyeY, camera.z)
     gl.uniformMatrix3fv(u.view, false, [c, -s * sp, s * cp, 0, cp, sp, s, c * sp, -c * cp])
     gl.uniform1f(u.time, timeSeconds)
+    const warning = camera.warning ?? 0
+    gl.uniform2f(u.warning, warning, camera.roll ?? 0)
     let count = 0
     function addLight(x, y, z, power, r, g, b) {
       if (count >= lightCapacity) return
@@ -187,7 +190,13 @@ export async function createScene(canvas) {
       if (o.kind === 'lamp') addLight(o.x, 1.52, o.z, 1.42, 1, .58, .19)
       if (o.kind === 'fridge') addLight(o.x + Math.sin(o.yaw) * .62, 1.65, o.z + Math.cos(o.yaw) * .62, .36, .35, .83, .84)
     }
-    for (const light of lights) addLight(...light)
+    // Warm the actual ceiling sources. Door signals and powered appliances
+    // retain their own light colors, so they remain distinguishable.
+    for (let i = 0; i < lights.length; i++) {
+      const [x, y, z, power, r, g, b] = lights[i]
+      const red = i < fixtureCount ? warning : 0
+      addLight(x, y, z, power, r + red * .6, g * (1 - .84 * red), b * (1 - .85 * red))
+    }
     gl.uniform1i(u.count, count)
     gl.uniform4fv(u.lamps, lamps)
     gl.uniform3fv(u.hues, hues)

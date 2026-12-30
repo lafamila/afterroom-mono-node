@@ -164,8 +164,11 @@ export function aimAtSurface(room, camera, aspect, ndcX, ndcY) {
 function aim(room, camera, aspect, ndcX, ndcY, hit) {
   if (!Number.isFinite(aspect) || aspect <= 0 || Math.abs(ndcX) > 1 || Math.abs(ndcY) > 1) return null
   const lens = lensFor(aspect)
-  const right = (ndcX * aspect) / lens,
-    up = ndcY / lens
+  // Undo the final-seconds view roll before casting an off-centre touch ray.
+  const x = (ndcX * aspect) / lens, y = ndcY / lens
+  const roll = camera.roll ?? 0
+  const right = x * Math.cos(roll) + y * Math.sin(roll),
+    up = y * Math.cos(roll) - x * Math.sin(roll)
   const c = Math.cos(camera.yaw),
     s = Math.sin(camera.yaw)
   const cp = Math.cos(camera.pitch ?? 0),

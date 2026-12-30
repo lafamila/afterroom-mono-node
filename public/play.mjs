@@ -1,6 +1,7 @@
 import { canWrite, clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
 import { createSprayer } from './spray.mjs'
 import { createScene } from './scene.mjs'
+import { deadlineEffects } from './graphics/deadline.mjs'
 
 function clock(ms) {
   const t = Math.floor(Math.max(ms, 0) / 1000)
@@ -12,8 +13,9 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     dialog = $('dialog'),
     chat = $('chat')
   const touch = matchMedia('(pointer:coarse),(max-width:760px)')
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const keys = new Set()
-  const camera = { x: 0, z: 0, y: 1.59, yaw: 0, pitch: 0, held: null }
+  const camera = { x: 0, z: 0, y: 1.59, yaw: 0, pitch: 0, held: null, warning: 0, roll: 0 }
   const spray = createSprayer(canvas, camera, audio, send)
   let aiming = false
   /** @type {'mouse'|'key'|'touch'|null} */
@@ -136,7 +138,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (jumped) {
       if ($('contacts') && dialog.open) close()
       audio.play('invite')
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      if (!reduced.matches) {
         canvas.animate([{ filter: 'blur(7px) brightness(1.7)' }, { filter: 'none' }], 360)
       }
     }
@@ -395,9 +397,13 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       }
     }
     const now = Date.now() + offset
+    const warning = deadlineEffects(game, now, reduced.matches)
+    camera.warning = warning.intensity
+    camera.roll = warning.roll
+    $('progress').classList.toggle('critical', warning.critical)
     const progress = game.tutorial
       ? ''
-      : clock(game.deadline ? game.deadline - now : now - game.started) +
+      : clock(game.deadline ? Math.ceil((game.deadline - now) / 1000) * 1000 : now - game.started) +
         '　탈출 ' +
         game.reached +
         '/' +
