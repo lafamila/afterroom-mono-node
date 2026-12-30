@@ -1,5 +1,6 @@
 import { TextLayer } from './surfaces.mjs'
 import { playerMaterial, zones } from './player.mjs'
+import { waist } from './gestures.mjs'
 
 // An 18 m tutorial hall can contain 36 ceiling panels plus prop lights.
 export const lightCapacity = 48
@@ -22,6 +23,8 @@ uniform vec2 warning; // red light intensity, view roll in radians
 uniform vec3 state; // scale, carry mode (-1: stowed note), active lamp/phone
 uniform vec3 joints[8];  // hip/knee pairs then shoulder/elbow pairs
 uniform vec2 gait[4];
+uniform mat3 torso, head, leftArm, rightArm;
+uniform bool attached;
 uniform vec3 dyes[${zones.metal - 1}];
 uniform int count;
 uniform vec4 lamps[${lightCapacity}];
@@ -52,7 +55,11 @@ void main() {
   if (layer == ${playerMaterial}) {
     int zone = int(tex.x);
     int limb = int(tex.y) - 1;
-    if (limb >= 0) {
+    if (limb == 4) {
+      vec3 neck = vec3(0.,1.495,.022);
+      local = neck + head * (local - neck);
+      n = head * n;
+    } else if (limb >= 0) {
       // Rotate the distal segment first. Feather only a narrow band around
       // the joint, leaving boots and gloves rigid.
       vec3 hinge = joints[2*limb + 1];
@@ -60,12 +67,28 @@ void main() {
       // The rigid knee shell and its fasteners rotate as one assembly.
       if (limb < 2 && zone == ${zones.straps} && abs(position.y - hinge.y) < .1) weight = .5;
       bend(local, n, hinge, gait[limb].y * weight);
-      bend(local, n, joints[2*limb], gait[limb].x);
+      vec3 root = joints[2*limb];
+      bend(local, n, root, gait[limb].x);
+      if (limb >= 2) {
+        mat3 shoulder = limb == 2 ? leftArm : rightArm;
+        local = root + shoulder * (local - root);
+        n = shoulder * n;
+      }
+    }
+    if (limb < 0 || limb >= 2) {
+      float weight = limb < 0 ? smoothstep(.885,1.09,position.y) : 1.;
+      vec3 waist = vec3(0.,${waist},0.);
+      local = mix(local, waist + torso * (local - waist), weight);
+      n = mix(n, torso * n, weight);
     }
     if (zone > 0 && zone < ${zones.metal}) {
       vec3 dye = dyes[zone-1];
       if (dye.r >= 0.) albedo = dye * (.42 + .76 * max(color.r,max(color.g,color.b)));
     }
+  }
+  if (attached) {
+    local = torso * local;
+    n = torso * n;
   }
   if (state.y > 1.5) {
     local.yz = mat2(.7648, .6442, -.6442, .7648) * local.yz;
@@ -214,10 +237,11 @@ void main() {
   } else if (layer != -2) {
     if (layer >= ${TextLayer.board}) {
       vec2 coordinates = uv;
-      if (layer >= ${TextLayer.names}) coordinates.y = .5 + (uv.y - .5) * .2;
+      if (layer >= ${TextLayer.names}) coordinates.y = .5 + (uv.y - .5) * (layer >= ${TextLayer.emotes} ? .375 : .2);
       vec4 label = texture(textAtlas,vec3(coordinates,float(layer - ${TextLayer.board})));
       color *= label.rgb;
       opacity = label.a;
+      if (opacity < .01) discard;
     } else if (layer >= 0) {
       color *= texture(tiles,vec3(uv,float(layer))).rgb;
     }
@@ -248,7 +272,7 @@ export function program(gl) {
   if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result))
   gl.useProgram(result)
   const locations = {}
-  for (const key of ['eye', 'view', 'lens', 'pose', 'roll', 'warning', 'state', 'joints', 'gait', 'dyes', 'count', 'lamps', 'hues', 'time', 'tiles', 'textAtlas', 'resolution']) {
+  for (const key of ['eye', 'view', 'lens', 'pose', 'roll', 'warning', 'state', 'joints', 'gait', 'torso', 'head', 'leftArm', 'rightArm', 'attached', 'dyes', 'count', 'lamps', 'hues', 'time', 'tiles', 'textAtlas', 'resolution']) {
     locations[key] = gl.getUniformLocation(result, key)
   }
   gl.uniform1i(locations.tiles, 0)
@@ -270,9 +294,9 @@ export function upload(gl, mesh) {
     gl.vertexAttribPointer(i, 3, gl.FLOAT, false, 48, i * 12)
   }
   return {
-    draw(indexCount = count) {
+    draw(indexCount = count, start = 0) {
       gl.bindVertexArray(vao)
-      gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_INT, 0)
+      gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_INT, start * 4)
     },
     dispose() {
       gl.deleteVertexArray(vao)

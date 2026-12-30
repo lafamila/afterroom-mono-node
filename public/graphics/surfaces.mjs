@@ -1,7 +1,9 @@
+import { emotes } from '../emotes.mjs'
+
 // All repeatable materials are made locally. Multiplying a neutral base by the
 // room palette lets a seed change temperature without duplicating texture sets.
 export const Tiles = { paper: 0, carpet: 1, ceiling: 2, wood: 3, metal: 4, glass: 5, stripe: 6, vinyl: 7 }
-export const TextLayer = { board: 10, names: 11 }
+export const TextLayer = { board: 10, names: 11, emotes: 27 }
 
 export function randomFrom(seed) {
   let x = (seed | 0) || 109
@@ -185,7 +187,7 @@ export function createSurfaces(gl) {
     put(material, index)
   }
   gl.generateMipmap(target)
-  const textAtlas = array(1, 256, 17)
+  const textAtlas = array(1, 256, TextLayer.emotes - TextLayer.board + emotes.length)
   gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
   gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   const print = sheet(256)
@@ -200,6 +202,39 @@ export function createSurfaces(gl) {
     gl.bindTexture(target, textAtlas)
     put(print, layer - TextLayer.board)
     dirty = true
+  }
+  // One immutable layer per signal. All explorers can share the same glyphs.
+  for (const [i, emote] of emotes.entries()) {
+    update(TextLayer.emotes + i, emote.kind, () => {
+      print.save()
+      print.textAlign = 'left'
+      print.textBaseline = 'middle'
+      const long = emote.label.length > 6
+      print.font = '800 ' + (long ? 22 : 29) + 'px Pretendard, sans-serif'
+      const width = Math.min(181, print.measureText(emote.label).width)
+      const x = (256 - width - 70) / 2
+      print.beginPath()
+      print.roundRect(x, 88, width + 70, 62, 15)
+      print.fillStyle = '#100f0cef'
+      print.fill()
+      print.strokeStyle = emote.color
+      print.lineWidth = 3
+      print.stroke()
+      print.fillStyle = emote.color
+      print.beginPath()
+      print.moveTo(116, 149)
+      print.lineTo(140, 149)
+      print.lineTo(128, 161)
+      print.fill()
+      print.fillStyle = '#fffaf0'
+      print.fillText(emote.label, x + 54, 121, width)
+      print.translate(x + 10, 101)
+      print.scale(1.13, 1.13)
+      print.lineWidth = 2.6
+      print.lineCap = print.lineJoin = 'round'
+      print.stroke(new Path2D(emote.path))
+      print.restore()
+    })
   }
   return {
     board(text) {

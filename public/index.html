@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="/style.css" />
     <link rel="stylesheet" href="/rewards.css" />
     <link rel="stylesheet" href="/friends.css" />
+    <link rel="stylesheet" href="/emotes.css" />
   </head>
   <body>
     <div id="shell">
@@ -105,15 +106,24 @@
           aria-label="메시지"
         /><button>전송</button>
       </form>
+      <div id="my-emote" role="status" hidden>
+        <span id="emote-preview" aria-hidden="true"></span>
+        <span id="emote-label"></span>
+      </div>
       <div id="keys">
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 이동</span>
         <span><kbd>Shift</kbd> 달리기</span>
         <span><kbd>Enter</kbd> 채팅</span>
+        <span><kbd>V</kbd> 감정표현</span>
         <span><kbd>Esc</kbd> 메뉴</span>
       </div>
       <div id="touch">
         <div id="stick"><div></div></div>
         <button id="touchChat">채팅</button>
+        <button id="touchEmote" aria-label="감정표현">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M8 14q4 5 8 0M8.5 8.5v1.2m7-1.2v1.2"/></svg>
+          표현
+        </button>
         <button id="drop" hidden>내려놓기</button>
       </div>
     </div>

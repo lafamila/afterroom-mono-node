@@ -1,5 +1,6 @@
 import { generate, packedEffect, tutorialWorld } from './world.mjs'
 import { canWrite, distance, doorRattleSeconds, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
+import { emoteDuration, emotes } from '../public/emotes.mjs'
 import { meterPaint } from '../public/paint-budget.mjs'
 import { paintHit, paintPoint } from '../public/walls.mjs'
 
@@ -11,6 +12,10 @@ export function requireRule(ok,message,status=400) {
 
 const spawn = (i=1) => ({x:(i%3-1)*.62,z:1.6+Math.floor(i/3)*.64,yaw:0})
 const clean = (value,max) => typeof value==='string' ? value.trim().slice(0,max) : ''
+
+const visiblePose = p => ({
+  x:p.x,z:p.z,yaw:p.yaw,held:p.held,...(p.emote ? {emote:p.emote} : {})
+})
 
 const graphemes = new Intl.Segmenter('ko', {granularity:'grapheme'})
 
@@ -45,7 +50,7 @@ export class Game {
     this.players=members.map(({id,name,loadout},i)=>({
       id,name,...(this.tutorial?{x:0,z:6,yaw:0}:spawn(i)),
       bag:this.tutorial?[]:[...(loadout??[])],
-      room:0,past:false,jumps:0,held:null,stillSince:now,lastMove:now,budget:.2,chat:[],events:[]
+      room:0,past:false,jumps:0,held:null,emote:null,stillSince:now,lastMove:now,budget:.2,chat:[],events:[]
     }))
     this.layers=[structuredClone(this.origins),structuredClone(this.origins)]
     this.opened=[new Set(),new Set()]
@@ -62,14 +67,17 @@ export class Game {
     return !this.result && this.players.length>0 && this.players.every(p=>this.world.rooms[p.room].goal)
   }
 
+  finish(result,now) {
+    this.result=result
+    this.ended=now
+    for (const p of this.players) p.emote=null
+  }
+
   check(now) {
     if (this.result) return
-    if(this.deadline && now>=this.deadline) {
-      this.result='timeout'
-      this.ended=this.deadline
-      return
-    }
+    if(this.deadline && now>=this.deadline) return this.finish('timeout',this.deadline)
     for (const p of this.players) {
+      if(p.emote && now-p.emote.startedAt>=emoteDuration) p.emote=null
       const gate=this.closedGate(p,g=>g.type==='wait')
       if(gate && now-p.stillSince>=gate.delay) this.unlock(p,gate,now)
     }
@@ -220,7 +228,7 @@ export class Game {
     const nearby=this.players.filter(v=>v!==p&&v.room===dest.id&&v.past===past)
     const objects=this.objects(arrival)
     const position=arrivalPose(this.world,p.room,exit,this.visibleRoom(arrival),objects,nearby)
-    Object.assign(p,position,arrival,{stillSince:now,events:[]})
+    Object.assign(p,position,arrival,{emote:null,stillSince:now,events:[]})
     if (p.held) {
       const layer=this.layers[+past]
       let carried=layer.find(o=>o.id===p.held.id)
@@ -252,7 +260,7 @@ export class Game {
       if(index>=0) layer.splice(index,1)
     }
     this.world.effects.delete(phone.id)
-    Object.assign(p,pose,{room,past,held:null,jumps:p.jumps+1,events:[],stillSince:now,lastMove:now,budget:0})
+    Object.assign(p,pose,{room,past,held:null,emote:null,jumps:p.jumps+1,events:[],stillSince:now,lastMove:now,budget:0})
     this.check(now)
   }
 
@@ -284,6 +292,14 @@ export class Game {
       p.yaw=a.yaw%(2*Math.PI)
       p.lastMove=now
       p.budget=Math.max(0,available-seconds)
+      return
+    }
+    if(a.type==='emote') {
+      requireRule(emotes.some(e=>e.kind===a.kind),'알 수 없는 동작입니다.')
+      requireRule(a.yaw===undefined||Number.isFinite(a.yaw),'잘못된 방향입니다.')
+      requireRule(!p.emote,'동작이 끝나면 다시 시도하세요.',429)
+      if(a.yaw!==undefined) p.yaw=a.yaw%(2*Math.PI)
+      p.emote={kind:a.kind,startedAt:now,yaw:p.yaw}
       return
     }
     if(a.type==='chat') {
@@ -336,9 +352,7 @@ export class Game {
       const loot=this.tutorial?[]:recoveredItems(this.players)
       if(!this.tutorial) this.ops.finish?.(this.players.map(({id,name})=>({id,name})),this.coins,loot,now)
       this.loot=loot
-      this.result='win'
-      this.ended=now
-      return
+      return this.finish('win',now)
     }
     if(a.type==='push'&&kind.pushable) return this.push(p,item,now)
     if(a.type==='drawer'&&item.kind==='cabinet') {
@@ -469,9 +483,9 @@ export class Game {
     return {
       tutorial:this.tutorial,coins:this.coins,started:this.started,deadline:this.deadline,result:this.result,ended:this.ended,
       reached:this.players.filter(p=>rooms[p.room].goal).length,
-      room:{...room,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{x:me.x,z:me.z,yaw:me.yaw,held:me.held,bag:me.bag,jumps:me.jumps},
+      room:{...room,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{...visiblePose(me),bag:me.bag,jumps:me.jumps},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
-        .map(p=>({id:p.id,name:p.name,x:p.x,z:p.z,yaw:p.yaw,held:p.held})),
+        .map(p=>({id:p.id,name:p.name,...visiblePose(p)})),
       objects:this.objects(me).map(o=>displayObject(o,this.layers[+me.past],ringing)),chat:me.chat,events:me.events
     }
   }

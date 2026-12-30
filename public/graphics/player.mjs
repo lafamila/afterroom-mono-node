@@ -1,3 +1,5 @@
+import { gesturePose, waist } from './gestures.mjs'
+
 // All offsets are in the Blender explorer's local frame (+Z forward, -X right).
 // The radio hangs by its handle and the chair hangs by the top of its back.
 export const grips = {
@@ -11,7 +13,16 @@ export const grips = {
 }
 
 export function carriedPose(body, grip) {
-  const [x, y, z] = grip.origin
+  let [x, y, z] = grip.origin
+  if (body.gesture?.amount) {
+    const m = body.gesture.torso
+    const dy = y - waist
+    ;[x, y, z] = [
+      m[0] * x + m[3] * dy + m[6] * z,
+      m[1] * x + m[4] * dy + m[7] * z + waist,
+      m[2] * x + m[5] * dy + m[8] * z,
+    ]
+  }
   const c = Math.cos(body.yaw),
     s = Math.sin(body.yaw)
   return [body.x + x * c + z * s, body.y + y, body.z - x * s + z * c, body.yaw, grip.scale]
@@ -52,6 +63,12 @@ export function markPlayer(vertices, model) {
       for (let i = start; i < start + count; i++) vertices[i * 12 + 9] = zones[name] ?? 0
     }
   }
+  // The respirator is exported as one contiguous section, including its
+  // unpainted filter rings. Keep it rigid, separate from the air tank.
+  const hood = model.dyeZones?.hood?.[0][0]
+  const pack = model.dyeZones?.pack?.[0][0]
+  if (hood != null && pack != null)
+    for (let i = hood; i < pack; i++) vertices[i * 12 + 10] = 5
   for (const [name, ranges] of Object.entries(model.limbs ?? {})) {
     for (const [start, count] of ranges) {
       for (let i = start; i < start + count; i++) vertices[i * 12 + 10] = limbNames.indexOf(name) + 1
@@ -119,9 +136,9 @@ function boot(hip, knee, thigh, bend) {
 }
 
 // Smooth sparse position snapshots without interpolating a teleport or room change.
-export function playerPose(player, time, previous, sockets) {
+export function playerPose(player, time, previous, sockets, now = time * 1000) {
   const dt = previous ? time - previous.time : 0
-  const yaw = Math.PI - player.yaw
+  let yaw = Math.PI - player.yaw
   const dx = player.x - (previous?.targetX ?? player.x),
     dz = player.z - (previous?.targetZ ?? player.z)
   const distance = Math.hypot(dx, dz)
@@ -140,6 +157,17 @@ export function playerPose(player, time, previous, sockets) {
   const phase = fresh ? 0 : previous.phase + dt * (10 + running * 3.4) * weight
   const grip = grips[player.held?.kind]
   const angles = gait(phase, weight, running, !!grip)
+  const gesture = gesturePose(player.emote, now, angles, weight, !!grip)
+  let pointTurn = 0
+  if (gesture.kind === 'point') {
+    // Preserve the original heading. During recovery unwrap against the
+    // previous frame so crossing 180 degrees cannot flip the explorer.
+    const prior = !fresh && previous.pointStart === player.emote.startedAt &&
+      previous.gesture.amount < 1 ? previous.pointTurn : 0
+    const turn = player.yaw - player.emote.yaw - prior
+    pointTurn = prior + Math.atan2(Math.sin(turn), Math.cos(turn))
+    yaw += pointTurn * gesture.amount
+  }
   const left = boot(sockets.leftHip, sockets.leftKnee, angles[0], angles[1])
   const right = boot(sockets.rightHip, sockets.rightKnee, angles[2], angles[3])
   return {
@@ -152,6 +180,9 @@ export function playerPose(player, time, previous, sockets) {
     weight,
     phase,
     grip,
+    gesture,
+    pointTurn,
+    pointStart: player.emote?.startedAt,
     yaw,
     x: player.x - (player.x - (previous?.x ?? player.x)) * lag,
     z: player.z - (player.z - (previous?.z ?? player.z)) * lag,

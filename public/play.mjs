@@ -1,6 +1,7 @@
 import { canWrite, clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
 import { createSprayer } from './spray.mjs'
 import { createScene } from './scene.mjs'
+import { emoteDuration, emotes } from './emotes.mjs'
 import { deadlineEffects } from './graphics/deadline.mjs'
 
 function clock(ms) {
@@ -15,7 +16,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   const touch = matchMedia('(pointer:coarse),(max-width:760px)')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const keys = new Set()
-  const camera = { x: 0, z: 0, y: 1.59, yaw: 0, pitch: 0, held: null, warning: 0, roll: 0 }
+  const camera = { x: 0, z: 0, y: 1.59, yaw: 0, pitch: 0, held: null, warning: 0, roll: 0, emote: null, preview: null }
   const spray = createSprayer(canvas, camera, audio, send)
   let aiming = false
   /** @type {'mouse'|'key'|'touch'|null} */
@@ -133,6 +134,19 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (fresh || game.me.held?.id !== g.me.held?.id) setAim(g.me.held?.kind === 'spray')
     if (drawing && g.me.held?.remaining === 0) endStroke()
     camera.held = g.me.held
+    const emote = g.me.emote
+    if (camera.emote?.startedAt !== emote?.startedAt || fresh) {
+      camera.emote = emote
+      const choice = emotes.find(e => e.kind === emote?.kind)
+      $('my-emote').hidden = !choice
+      if (choice) {
+        $('emote-label').innerHTML = glyph(choice) + choice.label
+        $('my-emote').style.setProperty('--signal', choice.color)
+      }
+      camera.preview = choice ? $('emote-preview') : null
+      $('touchEmote').disabled = !!choice
+      if (dialog.open && $('emote-picker')) setEmoteAvailability()
+    }
     game = g
     if (fresh && !touch.matches && navigator.userActivation?.isActive && document.hasFocus()) lockMouse()
     if (jumped) {
@@ -195,6 +209,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (finish) {
       clear()
       chat.hidden = true
+      renderFrame(performance.now())
       audio.ambience(null)
       if (g.result === 'win') {
         audio.play('answer')
@@ -396,7 +411,11 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
         push(target)
       }
     }
-    const now = Date.now() + offset
+    renderFrame(time)
+  }
+
+  function renderFrame(time) {
+    const now = game.ended ?? Date.now() + offset
     const warning = deadlineEffects(game, now, reduced.matches)
     camera.warning = warning.intensity
     camera.roll = warning.roll
@@ -416,8 +435,13 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
         canvas.classList.toggle('in-range', !!inRange)
         if (drawing === 'key' || drawing === 'mouse') sampleCenter()
       }
-      scene.draw(spray.preview(game.room), camera, game.objects, game.players, time / 1000)
-      audio.ambience(game.room, game.objects, camera)
+      if (camera.preview) {
+        const life = 1 - (now - camera.emote.startedAt) / emoteDuration
+        $('emote-label').style.setProperty('--life', String(clamp(life, 0, 1)))
+        $('my-emote').hidden = life <= 0
+      }
+      scene.draw(spray.preview(game.room), camera, game.objects, game.players, time / 1000, now)
+      if (!game.result) audio.ambience(game.room, game.objects, camera)
     }
   }
 
@@ -436,7 +460,8 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   }
   // Keep the mouse locked between clicks. Touch and pen use absolute canvas coordinates.
   let captured = false,
-    resumeLook = false
+    resumeLook = false,
+    pickerUnlock = false
   function lockMouse() {
     if (!active() || document.pointerLockElement === canvas) return
     // An embedded browser may refuse pointer lock. Ordinary mouse motion
@@ -453,8 +478,45 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     captured = document.pointerLockElement === canvas
     if (captured) {
       resumeLook = true
-    } else if (wasCaptured && active()) pause()
+    } else if (wasCaptured && active()) {
+      // A fast V + number can close the picker before the browser finishes unlocking.
+      if (pickerUnlock) lockMouse()
+      else pause()
+    }
+    pickerUnlock = false
   })
+  function glyph(choice) {
+    return `<svg aria-hidden="true" viewBox="0 0 32 32"><path d="${choice.path}"/></svg>`
+  }
+
+  function setEmoteAvailability() {
+    for (const button of $('emote-picker').querySelectorAll('button')) button.disabled = !!camera.emote
+  }
+
+  function showEmotes() {
+    // Even during cooldown, reserve the number keys for the picker, never the bag.
+    if (!active()) return
+    clear()
+    const options = emotes.map((choice, i) =>
+      `<button data-emote="${choice.kind}" style="--signal:${choice.color};--angle:${i * 72}deg" aria-label="${choice.label}">
+         <span>${glyph(choice)}${choice.label}<kbd>${i + 1}</kbd></span>
+       </button>`).join('')
+    pickerUnlock = captured || document.pointerLockElement === canvas
+    open('감정표현', '<div id="emote-picker" role="group" aria-label="감정표현">' + options + '</div>')
+    setEmoteAvailability()
+    $('emote-picker').onclick = (event) => {
+      const button = event.target.closest('button[data-emote]')
+      if (button) express(button.dataset.emote)
+    }
+  }
+
+  function express(kind) {
+    if (!dialog.open || !$('emote-picker') || !game || game.result || game.me.emote) return
+    close()
+    flush()
+    send('emote', { kind, yaw: camera.yaw })
+  }
+
   function beginChat() {
     clear()
     document.exitPointerLock?.()
@@ -607,14 +669,30 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     audio.play(event[type] ?? type, item.kind)
   }
   document.addEventListener('keydown', (e) => {
-    if (!game || e.isComposing) return
-    if (dialog.open) return
+    if (!game || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+    if (dialog.open) {
+      if ($('emote-picker') && !e.repeat) {
+        if (/^(Digit|Numpad)[1-5]$/.test(e.code)) {
+          e.preventDefault()
+          express(emotes[Number(e.code.at(-1)) - 1].kind)
+        } else if (e.code === 'KeyV' || e.code === 'Escape') {
+          e.preventDefault()
+          close()
+        }
+      }
+      return
+    }
     if (!chat.hidden) {
       if (e.code === 'Escape') {
         chat.hidden = true
         $('message').blur()
         if (resumeLook) lockMouse()
       }
+      return
+    }
+    if (e.code === 'KeyV') {
+      e.preventDefault()
+      if (!e.repeat) showEmotes()
       return
     }
     if (/^Digit[1-5]$/.test(e.code) && !e.repeat) return deploy(Number(e.code.at(-1)) - 1)
@@ -721,6 +799,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     pad.firstElementChild.style.transform = 'translate(' + stickX * 36 + 'px,' + stickY * 36 + 'px)'
   }
   pad.onpointerup = pad.onpointercancel = clear
+  $('touchEmote').onclick = showEmotes
   $('touchChat').onclick = () => interact('Enter')
   $('drop').onclick = () => interact('KeyQ')
   return { update, stop }

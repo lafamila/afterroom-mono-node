@@ -1,5 +1,6 @@
 import { doorRattleSeconds, kinds } from './rules.mjs'
 import { lensFor } from './walls.mjs'
+import { emotes } from './emotes.mjs'
 import { createSurfaces, TextLayer } from './graphics/surfaces.mjs'
 import { buildPaint, buildRoom, Material, Mesh, rgb, roomGeometryKey } from './graphics/architecture.mjs'
 import { lightCapacity, program, upload } from './graphics/program.mjs'
@@ -24,7 +25,9 @@ async function loadModel(name) {
     vertices[k + 11] = lcd ? Material.lit : Material.plain
   }
   if (model.dyeZones || model.limbs) markPlayer(vertices, model)
-  return { vertices, indices, sockets, restArmFirst }
+  // Blender exports the two resting forearms last, left first then right.
+  const leftStart = name === 'player' ? indices.findIndex(i => i >= model.limbs.leftArm.at(-1)[0]) : 0
+  return { vertices, indices, sockets, restArmFirst, leftStart }
 }
 
 function panel(x, y, z, w, h, layer, color = 0xffffff) {
@@ -58,14 +61,16 @@ export async function createScene(canvas) {
   const u = shader.locations
   const meshes = {}
   const arms = new Set(Object.values(grips).map(grip => grip.mesh))
-  const models = [...Object.keys(kinds), 'player', ...arms, 'cabinetOpen', 'sprayEmpty', 'lever', 'pushBar']
-  let restArmFirst, sockets
+  const models = [...Object.keys(kinds), 'player', ...arms, 'pointHand', 'cabinetOpen', 'sprayEmpty', 'lever', 'pushBar']
+  let restArmFirst, leftStart, rightCount, sockets
   const originalColors = dyePalette()
   const load = Promise.all(models.map(async kind => {
     const model = await loadModel(kind)
     meshes[kind] = upload(gl, model)
     if (kind === 'player') {
       restArmFirst = model.restArmFirst
+      leftStart = model.leftStart
+      rightCount = model.indices.length - restArmFirst
       sockets = model.sockets
       gl.uniform3fv(u.joints, pivots(sockets))
     }
@@ -80,7 +85,9 @@ export async function createScene(canvas) {
   meshes.call = upload(gl, panel(0, .822, .288, .029, .029, Material.lit, 0xffdf79))
   meshes.callGlow = upload(gl, panel(0, 0, 0, .64, .64, Material.glow, 0xff7822))
   meshes.aura = upload(gl, panel(0, 1.52, 0, 1.9, 1.6, Material.glow, 0x79481d))
-  for (let i = 0; i < 16; i++) meshes['name' + i] = upload(gl, panel(0, 2, 0, 1.1, .22, TextLayer.names + i))
+  for (let i = 0; i < 16; i++) meshes['name' + i] = upload(gl, panel(0, 0, 0, 1.1, .22, TextLayer.names + i))
+  for (const [i, emote] of emotes.entries())
+    meshes['emote-' + emote.kind] = upload(gl, panel(0, 0, 0, 1.52, .57, TextLayer.emotes + i))
   await load
 
   gl.enable(gl.DEPTH_TEST)
@@ -141,7 +148,31 @@ export async function createScene(canvas) {
     if (model.kind === 'board' && model.text) meshes.boardWriting.draw()
   }
 
-  function draw(room, camera, objects, players, timeSeconds = performance.now() / 1000) {
+  function explorer(p, body) {
+    const { grip, gesture } = body
+    gl.uniform2fv(u.gait, body.angles)
+    gl.uniformMatrix3fv(u.torso, false, gesture.torso)
+    gl.uniformMatrix3fv(u.head, false, gesture.head)
+    gl.uniformMatrix3fv(u.leftArm, false, gesture.left)
+    gl.uniformMatrix3fv(u.rightArm, false, gesture.right)
+    gl.uniform3fv(u.dyes, p.dyes ? dyePalette(p.dyes) : originalColors)
+    pose(body.x, body.y, body.z, body.yaw)
+    if (gesture.kind === 'point') {
+      meshes.player.draw(leftStart)
+      meshes.pointHand.draw()
+      if (!grip) meshes.player.draw(rightCount, restArmFirst)
+    } else meshes.player.draw(grip ? restArmFirst : undefined)
+    if (grip) {
+      meshes[grip.mesh].draw()
+      const [x, y, z, angle, size] = carriedPose(body, grip)
+      pose(x, y, z, angle, size)
+      gl.uniform1i(u.attached, 1)
+      object(p.held)
+      gl.uniform1i(u.attached, 0)
+    }
+  }
+
+  function draw(room, camera, objects, players, timeSeconds = performance.now() / 1000, now = Date.now()) {
     if (gl.isContextLost()) return
     const width = canvas.clientWidth, height = canvas.clientHeight
     if (!width || !height) return
@@ -241,7 +272,7 @@ export async function createScene(canvas) {
     // Enclose the full stride, name, held chair and floor shadow in a sphere.
     const radius = 1.8
     for (const [i, p] of players.entries()) {
-      const body = playerPose(p, timeSeconds, motion.get(p.id), sockets)
+      const body = playerPose(p, timeSeconds, motion.get(p.id), sockets, now)
       motion.set(p.id, body)
       const dx = body.x - camera.x, dz = body.z - camera.z, dy = 1 - eyeY
       const forward = dx * s - dz * c, depth = forward * cp + dy * sp
@@ -270,19 +301,18 @@ export async function createScene(canvas) {
       const p = players[i]
       const body = motion.get(p.id)
       if (Math.hypot(camera.x - body.x, camera.z - body.z) < .36) continue
-      const { grip } = body
-      gl.uniform2fv(u.gait, body.angles)
-      gl.uniform3fv(u.dyes, p.dyes ? dyePalette(p.dyes) : originalColors)
-      pose(body.x, body.y, body.z, body.yaw)
-      meshes.player.draw(grip ? restArmFirst : undefined)
-      if (grip) {
-        meshes[grip.mesh].draw()
-        const [x, y, z, angle, size] = carriedPose(body, grip)
-        pose(x, y, z, angle, size)
-        object(p.held)
-      }
-      pose(body.x, 0, body.z, -yaw)
+      explorer(p, body)
+      const { kind, amount } = body.gesture
+      const forward = (body.x - camera.x) * s - (body.z - camera.z) * c
+      const size = Math.min(1, Math.max(.32, forward * 258 / (height * lens)))
+      const rise = kind === 'cheer' ? .20 * amount : kind === 'despair' && !body.grip ? -.11 * amount : 0
+      const baseline = body.y + 1.89 + rise
+      pose(body.x, baseline + .11 * size, body.z, -yaw, size)
       meshes['name' + i]?.draw()
+      if (kind) {
+        pose(body.x, baseline + .47 * size, body.z, -yaw, size * (.82 + .18 * amount))
+        meshes['emote-' + kind].draw()
+      }
     }
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE)
     gl.depthMask(false)
@@ -308,6 +338,26 @@ export async function createScene(canvas) {
       const y = portrait ? (note ? -.66 : -.76) : note ? -.748 : camera.held.kind === 'spray' ? -1.055 : -.9
       pose(x * w / h / lens, y / lens + bob, -1, -.3, carrySizes[camera.held.kind], note ? 2 : 1)
       object(camera.held)
+    }
+    // Render a small live view of the same rig while the sender stays in first
+    // person. It has a separate depth pass and never changes world coordinates.
+    if (camera.preview && camera.emote) {
+      const rect = camera.preview.getBoundingClientRect()
+      if (!rect.width || !rect.height) return
+      const body = playerPose(camera, timeSeconds, null, sockets, now)
+      body.x = body.z = 0
+      body.yaw = body.gesture.kind === 'point' ? 1.06 : .38
+      gl.viewport(rect.left * dpi, h - rect.bottom * dpi, rect.width * dpi, rect.height * dpi)
+      gl.clear(gl.DEPTH_BUFFER_BIT)
+      gl.uniform2f(u.warning, 0, 0)
+      gl.uniform3f(u.eye, 0, 1.1, 3.3)
+      gl.uniformMatrix3fv(u.view, false, [1, 0, 0, 0, 1, 0, 0, 0, -1])
+      gl.uniform2f(u.lens, 2.72 * rect.height / rect.width, 2.72)
+      gl.uniform1i(u.count, 2)
+      gl.uniform4fv(u.lamps, [1.6, 2.8, 2.2, 3.6, -1.3, 2.2, .4, 1.6])
+      gl.uniform3fv(u.hues, [1, .94, .84, .8, .9, 1])
+      explorer(camera, body)
+      gl.viewport(0, 0, w, h)
     }
   }
 

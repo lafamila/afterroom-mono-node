@@ -105,7 +105,7 @@ try {
     assert.equal(await p.locator('#era,#pause').count(), 0)
     assert.ok(!('past' in g.me) && !('past' in g.room))
     assert.equal(await p.locator('#hint button').count(), 0)
-    assert.equal(await p.locator('#keys kbd').count(), 7)
+    assert.equal(await p.locator('#keys kbd').count(), 8)
   }
   await a.keyboard.press('1')
   await a.waitForFunction(() => document.getElementById('held').textContent.includes('읽기'))
@@ -143,8 +143,17 @@ try {
   await shot(a, 'goal')
   for (let i = 1; i < 4; i++) await cross(b)
   assert.equal((await state(a)).game.result, null)
+  // The client predicts the first frame inside the interaction radius. Walk a
+  // little farther until the server also confirms the final approach.
+  const nearPhone = a.waitForResponse(async response => {
+    if (response.url() !== base + '/api/state') return false
+    const { game } = await response.json()
+    const phone = game.objects.find(item => item.kind === 'phone')
+    return phone?.ringing && Math.hypot(phone.x - game.me.x, phone.z - game.me.z) < 1.85
+  })
   await a.keyboard.down('w')
   try {
+    await nearPhone
     await a.waitForFunction(() => document.getElementById('hint').textContent.includes('전화 받기'))
   } finally {
     await a.keyboard.up('w')

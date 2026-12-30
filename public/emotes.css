@@ -1,0 +1,187 @@
+/* Radial selector. Its five directions match the order of the shortcuts. */
+dialog:has(#emote-picker) {
+  width: min(436px, 94vw, 90dvh);
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: #100f0cef;
+  box-shadow: 0 0 0 1px #fff1c755, 0 18px 75px #08040088;
+  container-type: inline-size;
+  overflow: clip;
+}
+dialog:has(#emote-picker)::backdrop {
+  background: #09080566;
+  backdrop-filter: blur(3px);
+}
+dialog:has(#emote-picker) h2 {
+  position: absolute;
+  clip-path: inset(100%);
+}
+#emote-picker {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: clip;
+  border-radius: 50%;
+  background: radial-gradient(circle, #0b0a08 11%, #4238286b 11.5%, transparent 72%);
+}
+#emote-picker::before {
+  content: '';
+  position: absolute;
+  inset: 2%;
+  border-radius: 50%;
+  border: 1px solid #fff6dc30;
+  background: repeating-conic-gradient(from -36deg, #fff4d340 0deg .35deg, transparent .4deg 72deg);
+}
+/* An entire 72-degree sector is a hit target, out to the edge of the wheel. */
+#emote-picker button {
+  position: absolute;
+  left: 13.673%;
+  top: 0;
+  width: 72.654%;
+  height: 50%;
+  transform-origin: bottom center;
+  transform: rotate(var(--angle));
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  font-size: clamp(13px, 4cqw, 17px);
+  font-weight: 720;
+  color: #faf6eb;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+#emote-picker button > span {
+  position: absolute;
+  top: 35%;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 1.6cqw;
+  transform: translateY(-50%) rotate(calc(-1 * var(--angle)));
+  pointer-events: none;
+}
+#emote-picker svg {
+  width: 9cqw;
+  height: 9cqw;
+  color: var(--signal);
+  stroke-width: 2.25;
+  filter: drop-shadow(0 1px 6px #0008);
+}
+#emote-picker kbd {
+  min-width: 22px;
+  height: 20px;
+  font-size: 12px;
+  margin: 0;
+  box-shadow: 0 2px #9f9786;
+}
+#emote-picker button:is(:hover, :focus-visible, :active) {
+  color: var(--signal);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--signal) 23%, transparent), transparent);
+}
+#emote-picker button:is(:hover, :focus-visible) svg {
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--signal) 40%, transparent));
+}
+dialog:has(#emote-picker) #close {
+  z-index: 1;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 20%;
+  height: 20%;
+  border-radius: 50%;
+  border: 1px solid #fff3cf55;
+  background: #181611;
+}
+dialog:has(#emote-picker) #close:hover {
+  background: #4b4130;
+}
+#my-emote {
+  top: clamp(66px, 9vh, 98px);
+  left: clamp(8px, 1.7vw, 30px);
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  pointer-events: none;
+}
+#emote-preview {
+  display: block;
+  width: min(144px, 30vw, 19dvh);
+  aspect-ratio: .85;
+}
+#emote-label {
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+  position: relative;
+  gap: 7px;
+  border-radius: 6px;
+  padding: 7px 12px 9px;
+  background: #110e0ada;
+  font-size: 14px;
+  color: var(--paper);
+  font-weight: 700;
+}
+#emote-label svg {
+  color: var(--signal);
+  stroke-width: 2.6;
+}
+#emote-label::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 2px;
+  transform-origin: left;
+  transform: scaleX(var(--life, 1));
+  background: var(--signal);
+}
+@media (pointer: coarse), (max-width: 760px) {
+  #touchEmote {
+    pointer-events: auto;
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 80px;
+    gap: 5px;
+    min-height: 45px;
+    padding: 0 13px;
+    border-radius: 24px;
+    background: #110f0bcb;
+    border: 1px solid #fff6;
+    font-size: 14px;
+    touch-action: manipulation;
+  }
+  #touchEmote svg { width: 17px; }
+  #emote-picker kbd { display: none; }
+  #my-emote {
+    top: 114px;
+    left: 8px;
+  }
+  #emote-label {
+    font-size: 12px;
+    padding: 6px 8px 8px;
+    gap: 4px;
+  }
+  #emote-label svg { width: 16px; height: 16px; }
+}
+@media (max-width: 365px) {
+  #stick {
+    left: 12px;
+    width: 94px;
+    height: 94px;
+  }
+  #drop {
+    right: 10px;
+    padding: 0 14px;
+  }
+}
+@media (max-height: 530px) and (orientation: landscape) {
+  #touchChat { left: calc(50% - 41px); }
+  #touchEmote {
+    bottom: 25px;
+    left: calc(50% + 38px);
+  }
+  #my-emote { top: 69px; }
+  #emote-preview { width: 16dvh; }
+  #emote-picker kbd { display: none; }
+}

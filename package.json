@@ -15,6 +15,8 @@
     "test:doors": "node scripts/test-locked-door-browser.mjs",
     "test:auth": "node scripts/test-workspace-auth.mjs",
     "test:friends": "node scripts/test-workspace-auth.mjs --browser",
+    "test:deadline": "node scripts/test-deadline-browser.mjs",
+    "test:emotes": "node scripts/test-emotes-browser.mjs",
     "dev:social": "node scripts/test-workspace-auth.mjs --play",
     "onboarding": "node --env-file-if-exists=.env scripts/auth-onboarding.mjs",
     "typecheck": "tsc -p tsconfig.json",
