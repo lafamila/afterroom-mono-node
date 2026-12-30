@@ -25,10 +25,11 @@ node scripts/test-workspace-auth.mjs
 
 ## 기존 OhAuth 환경에 연결
 
+`room.lafamila.xyz`는 [운영용 서비스 신청 파일](../deploy/afterroom-onboarding.json)을 그대로 가져올 수 있다. [운영 배포 안내](deployment.md)에 승인 후 설정할 환경변수와 Chat 허용 목록을 정리했다.
+
 ```sh
 node scripts/auth-onboarding.mjs > /tmp/afterroom-onboarding.json
-# 운영용 파일을 만들 때는 실제 HTTPS 게임 주소로 바꾼다.
-PUBLIC_ORIGIN=https://game.example.com node scripts/auth-onboarding.mjs > /tmp/afterroom-production.json
+PUBLIC_ORIGIN=https://room.lafamila.xyz node scripts/auth-onboarding.mjs > /tmp/afterroom-production.json
 ```
 
 * 출력한 JSON을 OhAuth 관리자의 `/service` 페이지로 가져와 서비스 신청에 사용한다. 스크립트는 파일 내용만 출력한다. `requesterName`, `requesterEmail`은 가져올 때 로그인한 관리자의 값으로 바뀐다. 이미 승인된 서비스의 주소나 권한을 변경할 때는 업데이트 신청을 사용한다. 한 환경에서 여러 주소를 지원하려면 승인받을 주소 모두를 redirect 목록에 포함한다.

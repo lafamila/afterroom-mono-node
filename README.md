@@ -66,6 +66,8 @@ npm run test:auth
 
 ## 컨테이너
 
+[room.lafamila.xyz 운영 배포 안내](docs/deployment.md)에서 NAS 초기 설정, OhAuth 등록, 환경변수, 배포와 장애 복구 절차를 확인할 수 있다. 저장소에 [배포 스크립트](scripts/deploy-afterroom-prod.sh), [운영 환경변수 예시](deploy/afterroom.env.example), [OhAuth 신청서](deploy/afterroom-onboarding.json)가 포함되어 있다.
+
 ```sh
 docker build -t afterroom-web-node:local .
 docker run --rm -p 127.0.0.1:3055:3055 -v afterroom-data:/app/.data --env-file .env -e DATA_DIR=/app/.data -e PORT=3055 -e HOST=0.0.0.0 -e NODE_ENV=production afterroom-web-node:local

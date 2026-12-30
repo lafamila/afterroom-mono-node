@@ -1,0 +1,35 @@
+{
+  "serviceKey": "afterroom",
+  "category": "game",
+  "name": "Afterroom",
+  "description": "Seeded first-person cooperative escape rooms with private invitations.",
+  "requesterName": "Replaced by the OhAuth service request form",
+  "requesterEmail": "replaced-by-service@example.com",
+  "permissions": [
+    {
+      "key": "player",
+      "label": "Player",
+      "description": "Invite and join confirmed Chat friends in Afterroom."
+    }
+  ],
+  "oidcClients": [
+    {
+      "clientId": "afterroom-web",
+      "clientType": "confidential",
+      "requirePkce": true,
+      "redirectUris": [
+        "https://room.lafamila.xyz/auth/callback"
+      ],
+      "postLogoutRedirectUris": [
+        "https://room.lafamila.xyz/"
+      ],
+      "allowedScopes": [
+        "openid",
+        "profile",
+        "email",
+        "service.permission"
+      ]
+    }
+  ],
+  "serviceCredentials": []
+}
