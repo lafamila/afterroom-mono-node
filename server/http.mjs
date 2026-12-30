@@ -86,11 +86,15 @@ export function gameServer(env = process.env) {
       loadout: s.loadout,
       me: { id, name, role },
       auth: auth.enabled,
+      friendRevision: auth.friendRevision(s.account),
       invites,
       lobby: l
         ? {
             code: l.code,
             host: l.host.me.id,
+            pendingInvites: l.host === s && !l.game
+              ? [...l.invited].filter(([, expires]) => expires > now).map(([friendId]) => friendId)
+              : [],
             settings: l.settings,
             players: l.members.map((m) => ({ id: m.me.id, name: m.me.name, online: now - m.active < 15000 })),
           }
@@ -306,6 +310,7 @@ export function gameServer(env = process.env) {
       }
       function asGuest() {
         leave(s)
+        s.chatAt = 0
         s.account = null
         s.me = s.guest = currentGuest()
         delete s.oidcTransaction
@@ -365,7 +370,7 @@ export function gameServer(env = process.env) {
         }
       }
       let a
-      if (req.method === 'POST' && path === '/api/action') {
+      if (req.method === 'POST' && (path === '/api/action' || path === '/api/friends/requests')) {
         const origin = env.PUBLIC_ORIGIN || 'http://' + req.headers.host
         requireRule(req.headers.origin === origin, '출처가 일치하지 않습니다.', 403)
         a = await payload(req)
@@ -392,11 +397,27 @@ export function gameServer(env = process.env) {
         }
       }
       validate()
-      if (path === '/api/state' && req.method === 'GET') return json(state(s))
-      if (path === '/api/friends' && req.method === 'GET') {
-        const friends = await auth.friends(s.account)
+      if (path === '/api/state' && req.method === 'GET') {
+        if (s.account && (!s.chatAt || Date.now() - s.chatAt >= 10000)) {
+          s.chatAt = Date.now()
+          void auth.connect(s.account).catch(() => {}) // Chat outages must not interrupt an active game.
+        }
+        return json(state(s))
+      }
+      if (path === '/api/friends' || path.startsWith('/api/friends/')) {
+        const account = s.account
+        requireRule(account, 'OhAuth 로그인이 필요합니다.', 401)
+        const social = await auth.connect(account)
         validate()
-        return json({ friends })
+        if (path === '/api/friends' && req.method === 'GET')
+          return json({ friends: await social.list(account) })
+        if (path === '/api/friends/requests' && req.method === 'GET')
+          return json(await social.inbox(account))
+        if (path === '/api/friends/requests' && req.method === 'POST')
+          return json(await social.respond(account, a.type, a.id))
+        if (path === '/api/friends/search' && req.method === 'GET')
+          return json({ accounts: await social.search(account, url.searchParams.get('by'), url.searchParams.get('q')) })
+        return json({ error: '찾을 수 없습니다.' }, 404)
       }
       requireRule(path === '/api/action' && req.method === 'POST', '찾을 수 없습니다.', 404)
       await action(s, a)
@@ -420,6 +441,10 @@ export function gameServer(env = process.env) {
     for (const [key, expires] of retired) if (expires <= Date.now()) retired.delete(key)
     for (const [key, s] of sessions) {
       const idle = Date.now() - s.active
+      if (s.account && idle > 15000) {
+        s.chatAt = 0
+        void auth.disconnect(s.account)
+      }
       if (idle > (s.lobby ? 180000 : 86400000)) {
         leave(s)
         sessions.delete(key)
@@ -428,6 +453,7 @@ export function gameServer(env = process.env) {
   }, 15000).unref()
   server.once('close', () => {
     clearInterval(reaper)
+    for (const s of sessions.values()) if (s.account) void auth.disconnect(s.account)
     clearInterval(payouts)
     economy.close()
   })

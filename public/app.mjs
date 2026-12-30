@@ -1,6 +1,7 @@
 import { createRewards } from './rewards.mjs'
 import { Foley } from './audio.mjs'
 import { createPlay } from './play.mjs'
+import { createFriends } from './friends.mjs'
 
 const $ = (id) => document.getElementById(id)
 const input = (id) => /** @type {HTMLInputElement} */ ($(id))
@@ -11,6 +12,8 @@ const paths = {
   sound: 'M11 4 5 9H2v6h3l6 5z M15 8q4 4 0 8 M18 5q7 7 0 14',
   mute: 'M11 4 5 9H2v6h3l6 5z M16 9l6 6m0-6-6 6',
   user: 'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
+  people: 'M14 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M2 20a7.5 6 0 0 1 15 0M17 4a4 4 0 0 1 0 8M19 15a5 6 0 0 1 3 5',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0M15 15l6 6',
   plus: 'M12 4v16 M4 12h16',
   arrow: 'M4 12h16 M13 5l7 7-7 7',
   door: 'M3 21h18 M6 21V4l11-2v19 M17 6h3v15 M13 12v1',
@@ -31,6 +34,7 @@ let state,
   muted = localStorage.getItem('mute') === 'true'
 let inFlight = Promise.resolve()
 const rewards = createRewards({ $, audio, send, open, close, toast, escape })
+const contacts = createFriends({ $, request, send, open, toast, icon, escape })
 const play = createPlay({ $, audio, send, open, close, toast, escape, sound })
 function sound(toggle = false) {
   if (toggle) {
@@ -48,7 +52,8 @@ for (const event of ['pointerdown', 'keydown'])
 $('sound').onclick = () => sound(true)
 $('create').innerHTML = icon('plus') + '대기실 만들기' + icon('arrow')
 $('join').innerHTML = icon('door') + '코드로 참가' + icon('arrow')
-$('profile').innerHTML = icon('user') + '로그인'
+$('profile').innerHTML = icon('user')
+button('profile').disabled = true
 $('tutorial').innerHTML = icon('book') + 'Tutorial'
 $('shop').innerHTML = icon('shop') + '상점<span id="balance" class="money"></span>'
 $('shop').onclick = rewards.shop
@@ -127,6 +132,7 @@ function render(next) {
   if (changed) dialog.close()
   $('shell').hidden = !!g
   $('play').hidden = !g
+  contacts.update(next)
   rewards.update(next)
   $('balance').textContent = next.wallet.coins + ' 코인'
   if (g) {
@@ -137,12 +143,13 @@ function render(next) {
   if (prev?.game) play.stop()
   $('home').hidden = !!l
   $('lobby').hidden = !l
-  $('profile').innerHTML = icon('user') + escape(me.role === 'guest' && !l ? '로그인' : me.name)
+  $('profile').innerHTML = icon('user') + '<span>' + escape(me.role === 'guest' && !l ? '로그인' : me.name) + '</span>'
   button('profile').disabled = !!l
   $('connection').textContent = '서버 연결됨'
   $('connection').classList.add('online')
   $('invites').hidden = !invites.length || !!l
   $('invites').innerHTML = icon('mail') + invites.length
+  $('invites').setAttribute('aria-label', '게임 초대 ' + invites.length + '개')
   if (invites.length > (prev?.invites.length || 0)) audio.play('invite')
   if (!l) return
   const host = me.id === l.host
@@ -224,7 +231,7 @@ $('copy').onclick = async () => {
     $('content').querySelector('input').select()
   }
 }
-$('friends').onclick = async () => {
+$('friends').onclick = () => {
   if (state.me.role === 'guest') {
     open(
       '친구 초대',
@@ -235,37 +242,11 @@ $('friends').onclick = async () => {
     $('share').onclick = $('copy').onclick
     return
   }
-  open('친구 초대', '<p>친구 목록을 불러오는 중입니다.</p>')
-  try {
-    const { friends } = await request('/api/friends')
-    if (!dialog.open || !state.lobby) return
-    open(
-      '친구 초대',
-      friends
-        .map(
-          (p, i) =>
-            '<div class="person"><strong>' +
-            escape(p.name) +
-            '</strong><button class="line" data-friend="' +
-            i +
-            '">초대</button></div>',
-        )
-        .join('') || '<p>초대할 친구가 없습니다.</p>',
-    )
-    for (const btn of $('content').querySelectorAll('button'))
-      btn.onclick = async () => {
-        if (await send('invite', { friendId: friends[btn.dataset.friend].id })) {
-          btn.textContent = '초대함'
-          btn.disabled = true
-        }
-      }
-  } catch (error) {
-    open('친구 초대', '<p>' + escape(error.message) + '</p>')
-  }
+  contacts.show()
 }
 $('invites').onclick = () => {
   open(
-    '받은 초대',
+    '받은 게임 초대',
     state.invites
       .map(
         (v) =>

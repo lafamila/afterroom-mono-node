@@ -14,7 +14,7 @@ export function onboarding(origin = 'http://localhost:3055') {
     requesterName: 'Replaced by the OhAuth service request form',
     requesterEmail: 'replaced-by-service@example.com',
     permissions: [
-      { key: 'player', label: 'Player', description: 'Invite and join confirmed Chat friends in Afterroom.' },
+      { key: 'player', label: 'Player', description: 'Existing player role. All signed-in accounts can add friends and invite them to a lobby.' },
     ],
     oidcClients: [{
       clientId: 'afterroom-web', clientType: 'confidential', requirePkce: true,

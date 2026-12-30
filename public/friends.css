@@ -1,0 +1,240 @@
+#friend-menu {
+  position: relative;
+  flex: none;
+  white-space: nowrap;
+  gap: 8px;
+}
+#friend-badge {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  color: white;
+  background: #cf351b;
+  border-radius: 12px;
+  font-size: 12px;
+  box-shadow: 0 0 0 2px #21180e;
+}
+#profile span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 15ch;
+}
+dialog:has(#social) {
+  width: min(512px, 94vw);
+  padding: clamp(19px, 4vw, 30px);
+  background: linear-gradient(145deg, #2b261c, #171510 58%);
+}
+dialog:has(#social) h2 {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 26px;
+}
+dialog:has(#social) h2::before {
+  content: '';
+  width: 24px;
+  height: 20px;
+  margin-left: 3px;
+  transform: skewX(-22deg);
+  background: repeating-linear-gradient(90deg, var(--red) 0 5px, transparent 5px 9px);
+}
+.friend-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border-bottom: 1px solid #ffffff26;
+}
+.friend-tabs button {
+  height: 44px;
+  font-size: 15px;
+  color: var(--muted);
+  gap: 6px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.friend-tabs [aria-pressed=true] {
+  color: var(--paper);
+  border-bottom-color: var(--red);
+}
+.friend-tabs span {
+  color: #ff876d;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.friend-tabs span:empty {
+  display: none;
+}
+#friend-form {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 46px;
+  margin-top: 20px;
+  gap: 7px;
+}
+#friend-form :is(input, select),
+#content #friend-form button {
+  font-size: 16px;
+  min-height: 44px;
+  padding: 0 10px;
+  margin: 0;
+}
+#friend-form input::placeholder {
+  color: #ada596;
+  font-size: 14px;
+}
+#friend-body {
+  min-height: min(116px, 26dvh);
+  max-height: min(52dvh, 455px);
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  margin-top: 8px;
+}
+#social h3 {
+  color: var(--muted);
+  font-size: 14px;
+  padding-top: 16px;
+}
+.friend-row {
+  display: flex;
+  align-items: center;
+  min-height: 72px;
+  gap: 10px;
+  padding: 13px 2px;
+}
+.friend-row + .friend-row {
+  border-top: 1px solid #ffffff16;
+}
+.friend-avatar {
+  width: 39px;
+  aspect-ratio: 1;
+  border: 1px solid #ebdba331;
+  background: #e2cf9112;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-weight: 700;
+  color: #ecdab5;
+}
+.friend-who {
+  margin-right: auto;
+  min-width: 0;
+}
+.friend-who strong,
+.friend-who small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.friend-who strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.friend-who small {
+  margin-top: 3px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.friend-row > :not(.friend-who) {
+  flex: none;
+}
+.friend-row > span:not(.friend-avatar),
+.friend-row > small {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 550;
+}
+.friend-row > small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.friend-row > small::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: #938c7c;
+  border-radius: 100%;
+}
+.friend-row > [data-status=online] {
+  color: #b4db9d;
+}
+.friend-row > [data-status=online]::before {
+  background: #9bd57e;
+  box-shadow: 0 0 7px #a6e88855;
+}
+.friend-row > [data-status=away]::before {
+  background: #f7b763;
+}
+.friend-row button,
+.friend-empty button {
+  min-height: 39px;
+  height: auto;
+  font-size: 14px;
+  padding: 0 14px;
+}
+.friend-empty {
+  min-height: min(165px, 32dvh);
+  padding: 16px 6px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  word-break: keep-all;
+}
+.friend-empty > svg {
+  width: 32px;
+  height: 32px;
+  stroke-width: 1.35;
+  color: #bea983;
+}
+#content .friend-empty p {
+  margin: 12px 0;
+}
+@media (max-width: 600px) {
+  #friend-menu {
+    padding: 0 10px;
+    gap: 6px;
+  }
+  #brand:has(+ nav #invites:not([hidden])) span {
+    display: none;
+  }
+  nav #profile {
+    min-width: 0;
+    max-width: min(23vw, 78px);
+    gap: 6px;
+  }
+  nav #profile svg {
+    display: none;
+  }
+  .friend-row {
+    gap: 7px;
+  }
+  .friend-row button {
+    min-height: 42px;
+    padding: 0 11px;
+  }
+  .friend-avatar {
+    width: 33px;
+  }
+  .friend-who small {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 365px) {
+  #friend-menu {
+    padding: 0 7px;
+  }
+  #brand:has(+ nav #friend-menu:not([hidden])) span,
+  .friend-row:has(button) .friend-avatar {
+    display: none;
+  }
+}

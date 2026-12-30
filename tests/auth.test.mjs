@@ -66,9 +66,10 @@ test('authorization code login uses browser-bound state, PKCE S256 and nonce', a
     expiresAt: account.expiresAt,
   });
   assert.equal(session.oidcTransaction, undefined);
-  await assert.rejects(auth.friends(account), { status: 403 });
-  await assert.rejects(auth.invite(account, 'friend-1'), { status: 403 });
-  assert.equal(fixture.chatExchanges, 0);
+  assert.equal((await auth.friends(account))[0].id, 'friend-1');
+  assert.equal((await auth.invite(account, 'friend-1')).id, 'friend-1');
+  assert.equal(fixture.chatExchanges, 1);
+  await auth.logout(account);
   assert.equal(fixture.codeVerifier, fixture.expected.verifier);
   assert.doesNotMatch(JSON.stringify(account), /access-|refresh-/);
   await assert.rejects(
@@ -132,34 +133,36 @@ test('refresh rotation is coalesced and rejects a changed subject', async () => 
   await assert.rejects(auth.refresh(account), (error) => error.status === 401 && /로그인/.test(error.message));
 });
 
-test('friends always gets a current Chat friendship and revokes the short session', async () => {
+test('friends reuses a bounded Chat connection but always checks current relationships', async () => {
   const fixture = await fixtureServer({ permission: 'player' });
   const { auth, account } = await signIn(fixture);
   const [first, concurrent] = await Promise.all([auth.friends(account), auth.friends(account)]);
-  assert.deepEqual(first, [{ id: 'friend-1', name: '별이' }]);
-  assert.deepEqual(concurrent, [{ id: 'friend-1', name: '별이' }]);
+  assert.deepEqual(first, [{ id: 'friend-1', name: '별이', loginId: null, status: 'unknown' }]);
+  assert.deepEqual(concurrent, [{ id: 'friend-1', name: '별이', loginId: null, status: 'unknown' }]);
   fixture.friendName = '새별';
-  assert.deepEqual(await auth.friends(account), [{ id: 'friend-1', name: '새별' }]);
-  assert.deepEqual(await auth.invite(account, 'friend-1'), { id: 'friend-1', name: '새별' });
+  assert.deepEqual(await auth.friends(account), [{ id: 'friend-1', name: '새별', loginId: null, status: 'unknown' }]);
+  assert.deepEqual(await auth.invite(account, 'friend-1'), { id: 'friend-1', name: '새별', loginId: null, status: 'unknown' });
   await assert.rejects(auth.invite(account, 'stranger'), { status: 403 });
   await assert.rejects(auth.invite(account, account.id), { status: 400 });
   fixture.mode = 'removed';
   await assert.rejects(auth.invite(account, 'friend-1'), { status: 403 });
-  assert.equal(fixture.chatExchanges, 6);
-  assert.equal(fixture.chatRevocations, 6);
+  assert.equal(fixture.chatExchanges, 1);
+  assert.equal(fixture.chatRevocations, 0);
   await auth.logout(account);
+  assert.equal(fixture.chatRevocations, 1);
   assert.equal(fixture.authRevocations, 1);
   await assert.rejects(auth.refresh(account), (error) => error.status === 401);
 });
 
-test('an authenticated superadmin loses social access after a role change', async () => {
+test('an authenticated visitor retains social access after a role change', async () => {
   const fixture = await fixtureServer({ accessLifetime: 30, permission: 'superadmin' });
   const { auth, account } = await signIn(fixture);
   assert.equal((await auth.invite(account, 'friend-1')).id, 'friend-1');
   fixture.permission = 'visitor';
-  await assert.rejects(auth.invite(account, 'friend-1'), { status: 403 });
+  assert.equal((await auth.invite(account, 'friend-1')).id, 'friend-1');
   assert.equal(account.role, 'visitor');
-  assert.equal(fixture.chatExchanges, 1);
+  assert.equal(fixture.chatExchanges, 2);
+  await auth.logout(account);
 });
 
 test('logout racing an in-flight refresh invalidates both tokens', async () => {

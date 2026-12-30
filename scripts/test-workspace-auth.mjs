@@ -23,7 +23,9 @@ const AUTH_DIR = path.join(ROOT, 'auth-api-nest');
 const CHAT_DIR = path.join(ROOT, 'chat-api-nest');
 const ADAPTER_ONLY = process.argv.includes('--adapter-only');
 const PLAY = process.argv.includes('--play');
-assert.equal(ADAPTER_ONLY && PLAY, false, '--adapter-only and --play are mutually exclusive');
+const BROWSER = process.argv.includes('--browser');
+assert.ok([ADAPTER_ONLY, PLAY, BROWSER].filter(Boolean).length <= 1,
+  '--adapter-only, --play and --browser are mutually exclusive');
 const requireFromAuth = createRequire(path.join(AUTH_DIR, 'package.json'));
 const { Pool } = requireFromAuth('pg');
 const resources = { children: new Set(), pools: new Set(), dockerContainers: new Set(), temporaryRoot: undefined };
@@ -280,6 +282,57 @@ async function providerOnlyLogin({ authBase, callbackUri, clientSecret, user }) 
   return { callback, tokens: token.data };
 }
 
+function profile({ id, name, loginId }) {
+  return { id, name, loginId };
+}
+
+function checkFriend(friends, person) {
+  assert.equal(friends.length, 1);
+  const { status, ...account } = friends[0];
+  assert.deepEqual(account, profile(person));
+  assert.ok(['online', 'away', 'offline', 'unknown'].includes(status));
+  return status;
+}
+
+async function friendFlow(host, peer, user, friend) {
+  const requests = 'friends/requests';
+  const search = (by, q) => host.api('friends/search?' + new URLSearchParams({ by, q }));
+  for (const by of ['loginId', 'name']) {
+    assert.deepEqual(await search(by, friend[by]), { accounts: [profile(friend)] });
+  }
+  assert.deepEqual(await search('loginId', friend.loginId.slice(0, -1)), { accounts: [] });
+  assert.deepEqual(await search('loginId', user.loginId), { accounts: [] });
+  step('looked up an exact login ID and Korean name without returning self or partial matches');
+
+  for (const [action, status] of [['cancel', 'cancelled'], ['reject', 'rejected'], ['accept', 'accepted']]) {
+    const pending = await host.api(requests, { type: 'request', id: friend.id });
+    assert.equal(pending.status, 'pending');
+    assert.ok(pending.id);
+    const sent = await host.api(requests);
+    const received = await peer.api(requests);
+    const { id, createdAt } = sent.outgoing[0];
+    assert.equal(id, pending.id);
+    assert.ok(Number.isFinite(Date.parse(createdAt)));
+    assert.deepEqual(sent, { incoming: [], outgoing: [{ id, createdAt, account: profile(friend) }] });
+    assert.deepEqual(received, { incoming: [{ id, createdAt, account: profile(user) }], outgoing: [] });
+    const actor = action === 'cancel' ? host : peer;
+    assert.deepEqual(await actor.api(requests, { type: action, id }), { id, status });
+    for (const player of [host, peer]) {
+      assert.deepEqual(await player.api(requests), { incoming: [], outgoing: [] });
+      if (action !== 'accept') assert.deepEqual((await player.api('friends')).friends, []);
+    }
+  }
+  step('sent, cancelled, rejected and accepted friend requests through both Afterroom inboxes');
+
+  // The Chat event stream registers presence asynchronously after session exchange.
+  await waitFor(async () => {
+    const toHost = checkFriend((await host.api('friends')).friends, friend);
+    const toPeer = checkFriend((await peer.api('friends')).friends, user);
+    return toHost === 'online' && toPeer === 'online';
+  }, undefined, 5_000);
+  step('both players saw their accepted friend online in Afterroom');
+}
+
 async function gameFlow({ gameBase, authBase, user, friend, authPool, chatBase, peerChat }) {
   async function login(person) {
     const jar = new CookieJar();
@@ -303,8 +356,7 @@ async function gameFlow({ gameBase, authBase, user, friend, authPool, chatBase, 
   }
   const host = await login(user);
   const peer = await login(friend);
-  const list = (await host.api('friends')).friends;
-  assert.deepEqual(list, [{ id: friend.id, name: friend.name }]);
+  checkFriend((await host.api('friends')).friends, friend);
   const { lobby } = await host.action('create');
   await host.action('invite', { friendId: friend.id });
   const incoming = (await peer.api('state')).invites;
@@ -335,6 +387,8 @@ async function gameFlow({ gameBase, authBase, user, friend, authPool, chatBase, 
   assert.equal((await peer.api('state')).lobby, null);
   assert.deepEqual((await host.api('friends')).friends, []);
   step('rechecked friendship at acceptance after the recipient removed the host in Chat');
+  await host.action('leave');
+  await friendFlow(host, peer, user, friend);
   const purchased = await peer.action('buy',{ kind: 'notebook' });
   assert.equal(purchased.wallet.items.notebook,1);
   assert.equal((await host.api('state')).wallet.items.notebook,0);
@@ -353,11 +407,13 @@ async function gameFlow({ gameBase, authBase, user, friend, authPool, chatBase, 
     );
     return rows[0]?.status === 'revoked' && !rows.some((row) => row.status === 'active');
   }, undefined, 5_000);
-  step('game logout revoked the provider refresh token');
+  await waitFor(async () => checkFriend((await host.api('friends')).friends, friend) === 'offline', undefined, 5_000);
+  step('game logout revoked the provider refresh token and removed Afterroom presence');
   assert.equal((await peer.api('state')).wallet.items.notebook,0);
   const returning = await login(friend);
   assert.deepEqual((await returning.api('state')).wallet,purchased.wallet);
   await returning.action('logout');
+  await host.action('logout');
   step('inventory persisted across OhAuth login sessions and remained isolated from other players and guests');
 }
 
@@ -426,7 +482,9 @@ async function main() {
     requesterEmail: 'afterroom-e2e@fixture.invalid',
     oidcClients: savedOnboarding.oidcClients.map((client) => ({
       ...client,
-      accessTokenTtlSeconds: PLAY ? 900 : 45,
+      // Force the adapter-only refresh. HTTP sessions must outlive the 60s
+      // refresh window to exercise Chat reuse and keep one presence stream.
+      accessTokenTtlSeconds: PLAY ? 900 : ADAPTER_ONLY ? 45 : 300,
       refreshTokenTtlSeconds: PLAY ? 43200 : 600,
     })),
   };
@@ -474,37 +532,43 @@ async function main() {
 
   const firstDirect = await providerOnlyLogin({ authBase, callbackUri, clientSecret, user });
   const secondDirect = await providerOnlyLogin({ authBase, callbackUri, clientSecret, user: friend });
-  const serviceId = approval.data.request.approvedSnapshot.serviceId;
-  const permissions = await request(`${authBase}/api/admin/services/${serviceId}/permissions`, { jar: adminJar });
-  const playerPermission = permissions.data.find((item) => item.key === 'player');
-  assert.ok(playerPermission?.id, 'approved fixture service omitted player permission');
-  for (const accessToken of [firstDirect.tokens.access_token, secondDirect.tokens.access_token]) {
-    const application = await request(`${authBase}/api/service-applications`, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      body: { serviceKey: 'afterroom', requestedPermissionKey: 'player', message: 'Fixture friend access' },
-    });
-    await request(`${authBase}/api/admin/service-applications/${application.data.id}/approve`, {
-      jar: adminJar,
-      body: {
-        targetPermissionDefinitionId: playerPermission.id,
-        reviewerAccountId: adminSession.data.account.id,
-      },
-    });
+  if (!BROWSER) {
+    const serviceId = approval.data.request.approvedSnapshot.serviceId;
+    const permissions = await request(`${authBase}/api/admin/services/${serviceId}/permissions`, { jar: adminJar });
+    const playerPermission = permissions.data.find((item) => item.key === 'player');
+    assert.ok(playerPermission?.id, 'approved fixture service omitted player permission');
+    for (const accessToken of [firstDirect.tokens.access_token, secondDirect.tokens.access_token]) {
+      const application = await request(`${authBase}/api/service-applications`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        body: { serviceKey: 'afterroom', requestedPermissionKey: 'player', message: 'Fixture friend access' },
+      });
+      await request(`${authBase}/api/admin/service-applications/${application.data.id}/approve`, {
+        jar: adminJar,
+        body: {
+          targetPermissionDefinitionId: playerPermission.id,
+          reviewerAccountId: adminSession.data.account.id,
+        },
+      });
+    }
+    step('promoted both fixture accounts to player through the real service application flow');
   }
-  step('promoted both fixture accounts to player through the real service application flow');
   const firstChat = await request(`${chatBase}/api/session/exchange`, {
     headers: { Authorization: `Bearer ${firstDirect.tokens.access_token}` }, body: {},
   });
   const secondChat = await request(`${chatBase}/api/session/exchange`, {
     headers: { Authorization: `Bearer ${secondDirect.tokens.access_token}` }, body: {},
   });
-  const friendRequest = await request(`${chatBase}/api/friend-requests`, {
-    headers: { Authorization: `Bearer ${firstChat.data.token}` }, body: { accountId: friend.id },
-  });
-  await request(`${chatBase}/api/friend-requests/${friendRequest.data.id}/accept`, {
-    headers: { Authorization: `Bearer ${secondChat.data.token}` }, body: {},
-  });
-  step('exchanged real Chat sessions and accepted a real friendship');
+  // Exchange imports both profiles into the fixture's directory. Browser users
+  // establish their own friendship using only the rendered Afterroom controls.
+  if (!BROWSER) {
+    const friendRequest = await request(`${chatBase}/api/friend-requests`, {
+      headers: { Authorization: `Bearer ${firstChat.data.token}` }, body: { accountId: friend.id },
+    });
+    await request(`${chatBase}/api/friend-requests/${friendRequest.data.id}/accept`, {
+      headers: { Authorization: `Bearer ${secondChat.data.token}` }, body: {},
+    });
+    step('exchanged real Chat sessions and accepted a real friendship');
+  }
 
   const authEnv = {
     PUBLIC_ORIGIN: gameBase,
@@ -513,15 +577,25 @@ async function main() {
     AFTERROOM_OIDC_CLIENT_ID: 'afterroom-web', AFTERROOM_OIDC_CLIENT_SECRET: clientSecret,
     AFTERROOM_OIDC_REDIRECT_URI: callbackUri, CHAT_API_URL: chatBase,
   };
-  if (!ADAPTER_ONLY) {
-    const gameProcess = new ManagedProcess('afterroom-web-node', 'node', ['server/index.mjs'], {
+  let gameProcess;
+  async function startGame() {
+    if (gameProcess) await gameProcess.stop();
+    gameProcess = new ManagedProcess('afterroom-web-node', 'node', ['server/index.mjs'], {
       cwd: PROJECT,
       env: sanitizedEnv({
         ...authEnv, NODE_ENV: 'test', HOST: '127.0.0.1', PORT: String(callbackPort),
+        DATA_DIR: path.join(resources.temporaryRoot, 'game-data'),
       }),
     });
     await waitFor(async () => (await fetch(`${gameBase}/api/state`)).ok, gameProcess);
     step(`started the real Afterroom server on loopback port ${callbackPort}`);
+  }
+
+  if (!ADAPTER_ONLY) await startGame();
+  if (BROWSER) {
+    const { runFriendsBrowser } = await import('./test-friends-browser.mjs');
+    await runFriendsBrowser({ gameBase, authBase, players: [profile(user), profile(friend)], password: PASSWORD, restart: startGame });
+    return;
   }
 
   if (PLAY) {
@@ -563,14 +637,15 @@ async function main() {
 
   const friends = await integration.friends(account);
   assert.equal((await integration.invite(account, friend.id)).name, friend.name);
-  assert.deepEqual(friends, [{ id: friend.id, name: '별이' }]);
-  step('loaded the accepted friendship through Afterroom createAuth and revoked its short Chat session');
+  checkFriend(friends, friend);
+  step('loaded the accepted friendship and checked the invitation through Afterroom createAuth');
 
   const refreshed = await integration.refresh(account);
   assert.equal(refreshed.id, user.id, 'refresh changed the account identity');
   await integration.logout(account);
   await assert.rejects(integration.refresh(account), (error) => error instanceof Error && 'status' in error && error.status === 401);
-  step('rotated and revoked the real provider session through Afterroom createAuth');
+  step(ADAPTER_ONLY ? 'rotated and revoked the real provider session through Afterroom createAuth'
+    : 'ended the provider and Chat sessions through Afterroom createAuth');
 
   if (!ADAPTER_ONLY) await gameFlow({ gameBase, authBase, user, friend, authPool, chatBase, peerChat: secondChat.data.token });
 }

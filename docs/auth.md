@@ -9,7 +9,7 @@ node scripts/test-workspace-auth.mjs --play
 ```
 
 1. 터미널에 표시된 게임 주소를 브라우저 두 개 또는 일반 창과 시크릿 창에 각각 연다. 같은 프로필의 탭은 세션을 공유한다.
-2. 각 창에서 OhAuth 로그인을 선택하고, 터미널에 표시된 서로 다른 임시 ID와 이번 실행 전용 비밀번호로 로그인한다. 두 계정은 이미 친구이며 `player` 권한이 있다.
+2. 각 창에서 OhAuth 로그인을 선택하고, 터미널에 표시된 서로 다른 임시 ID와 이번 실행 전용 비밀번호로 로그인한다. 두 계정은 이미 친구다.
 3. 첫 플레이어가 대기실을 생성하고 친구 목록에서 두 번째 플레이어를 초대한다. 두 번째 플레이어가 수락하면 두 명이 같은 대기실에 표시된다.
 4. 종료할 때 실행한 터미널에서 Ctrl+C를 누르면 임시 서버, 전용 PostgreSQL 디렉터리, Redis 컨테이너가 정리된다. 임시 계정과 친구 관계는 보존되지 않는다.
 
@@ -19,13 +19,14 @@ node scripts/test-workspace-auth.mjs --play
 node --test tests/auth.test.mjs
 node scripts/test-workspace-auth.mjs --adapter-only
 node scripts/test-workspace-auth.mjs
+npm run test:friends
 ```
 
-첫 명령은 Node만 있으면 실행된다. 서명된 테스트 토큰으로 잘못된 상태값과 nonce, 서명·만료·발급자·대상, 게임 정책, 친구 삭제, 권한 변경, 로그아웃과 토큰 갱신의 동시 처리를 확인한다. 두 번째는 격리 DB에서 실제 서비스 신청·승인, 회원가입, 승급, 친구 요청·수락, OhAuth 로그인·갱신·폐기를 확인한다. 마지막 명령은 게임 서버의 서로 다른 세션에서 로그인·초대·수락·경기 시작·근거리 채팅을 검증한다. 이어서 두 번째 초대가 보류된 상태에서 친구를 해제하면 수락이 거절되는지, 로그아웃하면 마지막 갱신 토큰이 폐기되는지도 검사한다. 네트워크는 루프백을 사용하고 부모 환경의 DB 주소와 고객 인증 정보는 자식 프로세스에 상속하지 않는다.
+첫 명령은 Node만 있으면 실행된다. 서명된 테스트 토큰으로 잘못된 상태값과 nonce, 서명·만료·발급자·대상, 게임 정책, 친구 삭제, 권한 변경, 로그아웃과 토큰 갱신의 동시 처리를 확인한다. 두 번째는 격리 DB에서 실제 서비스 신청·승인, 회원가입, 승급, 친구 요청·수락, OhAuth 로그인·갱신·폐기를 확인한다. 세 번째 명령은 게임 서버의 서로 다른 세션에서 로그인·초대·수락·경기 시작·근거리 채팅을 검증한다. 이어서 두 번째 초대가 보류된 상태에서 친구를 해제하면 수락이 거절되는지, 로그아웃하면 마지막 갱신 토큰이 폐기되는지도 검사한다. `npm run test:friends`는 별도 승급이나 친구 관계가 없는 두 신규 계정으로 실제 데스크톱·모바일 브라우저에서 로그인 복원, 이름·ID 검색, 친구 요청·응답과 방 초대를 확인한다. Playwright Core와 Chromium을 준비한다. 네트워크는 루프백을 사용하고 부모 환경의 DB 주소와 고객 인증 정보는 자식 프로세스에 상속하지 않는다.
 
 ## 기존 OhAuth 환경에 연결
 
-`room.lafamila.xyz`는 [운영용 서비스 신청 파일](../deploy/afterroom-onboarding.json)을 그대로 가져올 수 있다. [운영 배포 안내](deployment.md)에 승인 후 설정할 환경변수와 Chat 허용 목록을 정리했다.
+`room.lafamila.xyz`는 [운영용 서비스 신청 파일](../deploy/afterroom-onboarding.json)을 그대로 가져올 수 있다. [운영 배포 안내](deployment.md)에 승인 후 설정할 환경변수와 Chat 서비스 설정을 정리했다.
 
 ```sh
 node scripts/auth-onboarding.mjs > /tmp/afterroom-onboarding.json
@@ -35,8 +36,8 @@ PUBLIC_ORIGIN=https://room.lafamila.xyz node scripts/auth-onboarding.mjs > /tmp/
 * 출력한 JSON을 OhAuth 관리자의 `/service` 페이지로 가져와 서비스 신청에 사용한다. 스크립트는 파일 내용만 출력한다. `requesterName`, `requesterEmail`은 가져올 때 로그인한 관리자의 값으로 바뀐다. 이미 승인된 서비스의 주소나 권한을 변경할 때는 업데이트 신청을 사용한다. 한 환경에서 여러 주소를 지원하려면 승인받을 주소 모두를 redirect 목록에 포함한다.
 * `afterroom`은 `game` 유형이다. `afterroom-web`은 confidential OIDC 클라이언트이며 리다이렉트 주소는 정확히 `PUBLIC_ORIGIN/auth/callback`이다. 로컬 기본 주소는 `http://localhost:3055/auth/callback`이다. 승인 시 한 번 발급되는 클라이언트 비밀값은 서버의 `AFTERROOM_OIDC_CLIENT_SECRET`에만 넣는다. 신청 수정용 request secret은 게임에 넣지 않는다. 별도 서비스 자격 증명은 필요 없다.
 * `.env.example`을 참고하여 게임 서버의 `.env`에 `PUBLIC_ORIGIN`, `AUTH_ISSUER_URL`, `AUTH_PUBLIC_BASE_URL`, `AUTH_API_BASE_URL`, `AUTH_JWKS_URL`, `AFTERROOM_OIDC_CLIENT_ID`, `AFTERROOM_OIDC_CLIENT_SECRET`, `AFTERROOM_OIDC_REDIRECT_URI`, `CHAT_API_URL`을 설정한다. issuer와 사용자에게 보이는 Auth·게임 주소는 운영 환경에서 HTTPS여야 한다. 서버끼리 통신하는 주소에는 신뢰할 수 있는 내부 경로 또는 HTTPS를 사용한다. `AUTH_SERVICE_KEY`는 `afterroom`이다.
-* Chat 서버의 `AUTH_ALLOWED_SERVICE_KEYS` 목록에 기존 키를 보존하면서 `afterroom`을 추가한다. Auth와 Chat은 같은 발급자와 공개 키를 사용해야 한다. 게임, Chat, Auth 간 공용 계정 기준은 Auth 토큰의 `sub`다. 서버는 로그인으로 확인한 계정 ID를 현재 친구 목록의 ID와 비교한다. 표시 이름이나 이메일만 일치하면 초대할 수 없다.
-* 최초 로그인 때 부여되는 `visitor`는 코드로 참가할 수 있다. 친구 목록과 직접 초대·수락은 양쪽 계정이 각각 `player` 또는 Auth가 부여한 `superadmin`이고 Chat에서 서로 친구인 경우만 허용한다. `player` 등급은 Auth 서비스 권한 승인 절차를 거쳐 부여한다.
+* Chat 관리 콘솔에서 `afterroom`의 전체·친구·접속 상태를 활성화한다. 이전 버전의 Chat은 `AUTH_ALLOWED_SERVICE_KEYS`를 확인한다. Auth와 Chat은 같은 발급자와 공개 키를 사용해야 한다. 계정 식별에는 Auth 토큰의 `sub`만 사용한다.
+* 최초 로그인으로 부여되는 `visitor`도 친구 검색·추가·응답·상태 확인과 게임 초대·참가가 가능하다. 방장은 Chat 친구만 초대할 수 있다. 비로그인 게스트는 대기실 코드를 사용한다.
 
 ## 흐름과 수명
 
@@ -50,4 +51,16 @@ PUBLIC_ORIGIN=https://room.lafamila.xyz node scripts/auth-onboarding.mjs > /tmp/
 
 OhAuth 세션이 없거나 추가 확인이 필요하면 로그인 화면으로 강제 이동하지 않고 게임 홈의 게스트로 돌아온다. 직접 로그아웃한 경우에는 같은 브라우저의 자동 로그인을 최대 7일간 중지하고 명시적으로 다시 로그인하면 해제한다. 진행 중인 대기실, 경기, API 폴링, 콜백 오류에서는 자동 로그인을 시작하지 않는다. 구형 Auth이거나 지원 여부를 확인할 수 없으면 기존 로그인 버튼을 사용한다.
 
-`GET /api/friends`와 초대 절차는 사용자 access token으로 Chat의 `POST /api/session/exchange`를 호출한다. 반환된 서비스 키·계정·유효기간을 확인한 후 `GET /api/friends`에서 현재 친구 관계를 조회한다. 매번 단기 Chat 세션을 폐기한다. `POST /api/action`의 `invite` 및 `accept` 단계에서 친구 관계를 다시 확인하므로 초대를 받은 뒤 관계가 끊기면 수락할 수 없다. 초대는 게임 대기실에만 표시된다. 경기 중 거리·시간대에 따른 채팅과 오브젝트 메시지도 게임이 직접 처리하며 외부 DM으로 보내지 않는다.
+## 친구와 게임 초대
+
+게임 서버가 `POST /api/session/exchange`로 로그인별 Chat 세션을 교환해 계정·서비스·만료 시각을 대조한다. Chat 토큰은 서버 안에서만 재사용한다. 접속 중에는 서버가 `GET /api/events` 스트림을 유지한다. 친구 관계 이벤트가 오면 브라우저가 목록을 다시 조회한다. 대화 내용은 전달하지 않는다. 통신이 끊긴 계정은 유휴 검사 시 연결을 끊고, 로그아웃하거나 인증이 갱신되면 이전 Chat 세션을 폐기한다.
+
+| Afterroom 경로 | 동작 |
+|---|---|
+| `GET /api/friends` | Chat 친구의 이름, 선택적 로그인 ID, Afterroom 접속 상태를 반환한다. 다른 서비스에만 접속 중이거나 숨김 상태이면 오프라인으로 처리한다. 조회 불가 시에는 상태 미확인으로 표시한다. |
+| `GET /api/friends/search?by=loginId&q=…` | 아이디를 정확히 검색한다. 이름은 `by=name`을 사용한다. 이름이 같은 계정은 별도로 표시한다. |
+| `GET /api/friends/requests` | 받은 요청과 보낸 요청을 확인한다. |
+| `POST /api/friends/requests` | `type=request`는 대상 계정 ID, `accept`·`reject`·`cancel`은 요청 ID를 `id`에 담는다. |
+| `POST /api/action` | 대기실 초대와 참가 시마다 친구 관계와 방 상태를 재검증한다. |
+
+검색 범위는 Chat의 계정 디렉터리 설정을 따른다. 디렉터리 자격 증명이 없을 때는 Chat에 이미 알려진 계정만 찾을 수 있다. 경기 중 거리·시간대에 따른 채팅과 오브젝트 메시지는 게임이 직접 처리한다.

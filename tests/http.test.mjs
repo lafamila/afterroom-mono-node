@@ -9,6 +9,16 @@ test('private lobby, origin, host controls and server-enforced movement', async 
   const origin = 'http://127.0.0.1:' + server.address().port
   const get = (path) => fetch(origin + path)
   assert.equal((await get('/health')).status, 200)
+  for (const path of ['/api/friends', '/api/friends/requests', '/api/friends/search?by=name&q=test']) {
+    assert.equal((await get(path)).status, 401)
+  }
+  for (const [source, status] of [[origin, 401], ['https://other.invalid', 403]]) {
+    const response = await fetch(origin + '/api/friends/requests', {
+      method: 'POST', headers: { origin: source, 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'request', id: 'stranger' }),
+    })
+    assert.equal(response.status, status)
+  }
   for (const path of [
     '/server/auth.mjs',
     '/.env',

@@ -7,9 +7,34 @@
 1. [OhAuth 로그인](https://auth.lafamila.xyz/login)에서 최고 관리자 계정으로 OTP 인증을 마친 후 [서비스 신청](https://auth.lafamila.xyz/service)에 [afterroom-onboarding.json](../deploy/afterroom-onboarding.json)을 가져온다. 관리자 세션이 없으면 신청 페이지에서 404가 반환될 수 있다.
 2. 서비스 키는 `afterroom`, 유형은 `game`, 클라이언트는 `afterroom-web`이다. 로그인 콜백은 `https://room.lafamila.xyz/auth/callback`, 로그아웃 후 복귀 주소는 `https://room.lafamila.xyz/`로 등록한다. 이미 승인된 서비스라면 기존 신청을 수정하고 필요한 기존 URI를 보존한다.
 3. 승인 시 한 번 표시되는 **OIDC 클라이언트 비밀값**을 보관한다. 잃어버린 경우 해당 클라이언트 비밀값을 회전하고 새 값을 사용한다. 신청 수정 전용 `requestSecret`이나 Chat 서비스용 키는 여기에 쓰지 않는다.
-4. Chat 서버의 `AUTH_ALLOWED_SERVICE_KEYS`에 기존 키를 유지한 채 `afterroom`을 추가한다. 기존 값이 `game-platform,body-lab,todo`였다면 `game-platform,body-lab,todo,afterroom`으로 바꾼다. Chat 컨테이너를 갱신해 반영한다. Afterroom 배포 스크립트는 Auth와 Chat 컨테이너를 변경하지 않는다.
+4. Chat 관리 콘솔을 사용하는 경우 `afterroom`의 **전체·친구·접속 상태**를 켠다. 이전 버전은 Chat 서버의 `AUTH_ALLOWED_SERVICE_KEYS`에 기존 항목을 유지하면서 `afterroom`을 추가하고, 값이 바뀐 경우에만 Chat을 재배포한다. 게임 내 채팅과 친구 초대에는 Chat의 메시지 및 전용 이벤트 기능이 필요 없다.
+5. Afterroom에 로그인한 모든 계정은 별도 승급 없이 친구를 추가하고 대기실로 초대할 수 있다. Chat에 아직 등록되지 않은 계정까지 전역 검색하려면 Chat 서버의 OhAuth 계정 검색 권한(`account.search`)이 필요하다. Afterroom에는 별도 서비스 자격 증명을 추가하지 않는다.
 
-초대하려는 두 계정 모두 Afterroom의 `player` 또는 `superadmin` 권한과 Chat 친구 관계가 필요하다. 자세한 동작은 [인증 안내](auth.md)를 참고한다.
+같은 브라우저의 Afterroom 로그인 복원은 게임만 갱신해도 동작한다. 게임 기록 없이 OhAuth 로그인만 남은 사용자를 자동으로 연결하려면 OhAuth도 `prompt=none`을 지원하는 버전으로 배포한다. 이전 게임 버전의 메모리 세션은 이관되지 않는다. 구형 OhAuth와 함께 사용할 때는 각 브라우저에서 처음 한 번 로그인한다. 자세한 동작은 [인증 안내](auth.md)를 참고한다.
+
+### 기존 설치 업그레이드
+
+OhAuth를 먼저 갱신할 때는 현재 NAS의 Auth 스키마를 확인한다. 자동 로그인 기능 자체에는 새 마이그레이션이 없다. 이전 서비스 카탈로그·관리자 OTP 버전을 건너뛴 경우 DB를 먼저 백업하고 Auth의 `AddServiceCatalogWebhookEvents20261230000001`까지 기존 마이그레이션을 적용한다. 운영 Auth 가이드를 따른다. 기존 서비스 신청, 콜백 주소와 비밀값은 유지한다.
+
+NAS에서 기존 중앙 실행 파일을 사용하는 경우 아래와 같이 계획을 먼저 확인한다. 이미 필요한 버전의 Auth가 실행 중이면 Auth 단계는 생략한다.
+
+```bash
+cd /volume1/www/_System
+git -C auth-api-nest config --local core.fileMode false
+git -C afterroom-mono-node config --local core.fileMode false
+bash ./deploy-auth-prod.sh --dry-run
+bash ./deploy-afterroom-prod.sh --dry-run
+```
+
+백업과 설정을 확인한 뒤 실제 배포를 진행한다. 공개 설정의 `prompt_values_supported`에 `none`이 표시되는지 확인한다.
+
+```bash
+cd /volume1/www/_System
+bash ./deploy-auth-prod.sh
+curl -fsS https://auth.lafamila.xyz/.well-known/openid-configuration
+bash ./deploy-afterroom-prod.sh
+curl -fsS https://room.lafamila.xyz/health
+```
 
 ## 2. NAS에서 최초 한 번 실행
 
@@ -17,6 +42,7 @@
 cd /volume1/www/_System
 git clone https://github.com/lafamila/afterroom-mono-node.git
 cd afterroom-mono-node
+git config --local core.fileMode false
 docker network inspect teddy-infra
 bash scripts/deploy-afterroom-prod.sh --init-env
 vi .env
@@ -32,12 +58,12 @@ vi .env
 | `AUTH_SERVICE_KEY` / `AFTERROOM_OIDC_CLIENT_ID` | `afterroom` / `afterroom-web` |
 | `AUTH_ISSUER_URL` / `AUTH_PUBLIC_BASE_URL` | 둘 다 `https://auth.lafamila.xyz` |
 | `AUTH_API_BASE_URL` / `AUTH_JWKS_URL` | `https://auth.lafamila.xyz` / `https://auth.lafamila.xyz/oauth/jwks` |
-| `CHAT_API_URL` | `http://chat-api-nest:3044` |
+| `CHAT_API_URL` | `http://teddy-chat-api:3044` |
 | `NODE_ENV` / `HOST` / `PORT` | `production` / `0.0.0.0` / `3055` |
 | `DATA_DIR` / `TZ` | `/app/.data` / `Asia/Seoul` |
 | `AFTERROOM_OIDC_TRANSACTION_TTL_SECONDS` / `AUTH_HTTP_TIMEOUT_MS` | `300` / `5000` |
 
-기본값은 컨테이너에서 Auth의 공개 HTTPS 주소에 도달할 수 있고 Chat이 같은 네트워크에서 `chat-api-nest:3044`로 응답하는 환경을 가정한다. 이 이름이 다르면 `CHAT_API_URL`을 실제 Chat 서비스의 기본 주소로 바꾼다. 게임 서버가 경로 `/api`를 붙이므로 여기에는 넣지 않는다. 별도 `.env.build`, 서버용 DB 비밀번호, Redis 설정은 필요 없다.
+기본값은 컨테이너에서 Auth의 공개 HTTPS 주소에 도달할 수 있고 Chat이 같은 네트워크에서 `teddy-chat-api:3044`로 응답하는 환경을 가정한다. 이 이름이 다르면 `CHAT_API_URL`을 실제 Chat 서비스의 기본 주소로 바꾼다. 게임 서버가 경로 `/api`를 붙이므로 여기에는 넣지 않는다. 별도 `.env.build`, 서버용 DB 비밀번호, Redis 설정은 필요 없다.
 
 ## 3. 배포와 업데이트
 
@@ -74,7 +100,7 @@ docker ps --filter 'name=^/afterroom-mono-node$'
 docker logs --tail 30 afterroom-mono-node
 ```
 
-두 상태 확인 응답은 모두 `{"ok":true}`여야 한다. 브라우저에서 로그인 후 게임으로 복귀하는지, 친구 목록과 초대가 동작하는지 별도로 확인한다. 403이 발생하면 공개 주소와 프록시의 Origin 전달 설정을 대조한다.
+두 상태 확인 응답은 모두 `{"ok":true}`여야 한다. 새로고침 후 로그인 유지와 두 계정의 친구 요청·응답, 접속 상태, 대기실 초대·참가를 별도로 확인한다. 403이 발생하면 공개 주소와 프록시의 Origin 전달 설정을 대조한다.
 
 ## 5. 데이터와 복구
 

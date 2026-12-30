@@ -9,7 +9,7 @@
     {
       "key": "player",
       "label": "Player",
-      "description": "Invite and join confirmed Chat friends in Afterroom."
+      "description": "Existing player role. All signed-in accounts can add friends and invite them to a lobby."
     }
   ],
   "oidcClients": [

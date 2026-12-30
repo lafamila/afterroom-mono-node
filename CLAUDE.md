@@ -12,19 +12,19 @@
 |---|---|
 | serviceKey | afterroom, game |
 | 등급 | visitor, player, superadmin |
-| visitor | 코드 참가와 경기 가능. 친구 초대 불가 |
+| visitor | 모든 로그인 계정과 동일하게 친구 검색·신청·응답·접속 상태 확인과 게임 초대 가능 |
 | superadmin | Auth is_super_admin 기반. 방장 및 친구 검사를 동일 적용 |
 | OIDC | confidential authorization code, PKCE S256, nonce, state |
 | callback | http://localhost:3055/auth/callback 또는 PUBLIC_ORIGIN 아래 동일 경로 |
 | 시작 | GET /auth/login 으로 OhAuth 이동. 홈에서 지원 여부를 확인한 뒤 prompt=none으로 기존 SSO 자동 연결 |
 | 검증 | 서버 서명·만료·정책 검사 및 갱신, HttpOnly 세션 쿠키, 최대 7일간 서버 측 암호화 갱신 정보로 재접속 복원 |
-| 인가 | player 이상은 친구 목록·초대 가능. 수락 시 관계 재검사 |
+| 인가 | 로그인한 방장이 Chat 친구를 게임에 초대한다. 수락 시 관계를 다시 확인한다. 게스트는 코드로 참가한다. |
 | 거부 | 해당 세션에 오류 안내, 카카오 게임 제한 준수 |
 | 서비스 credential | 별도 없음. 사용자 토큰으로 chat-api-nest 사용 |
 | 환경 변수 | .env.example 참조. 브라우저에 비밀값 및 토큰 전송 금지 |
 
 ## 검토
-public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성. npm run lint, npm test, npm run test:browser, npm run test:spray, npm run test:progression, npm run test:auth 순으로 검증. 루트 계획은 ../.idea/completed/AFTERROOM.md. 소스 직접 실행으로 빌드 산출물 없음.
+public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성. npm run lint, npm test, npm run test:browser, npm run test:spray, npm run test:progression, npm run test:auth, npm run test:friends 순으로 검증. 루트 계획은 ../.idea/completed/AFTERROOM.md. 소스 직접 실행으로 빌드 산출물 없음.
 
 ## Build Artifact Retention
 [.build-artifacts.json](.build-artifacts.json) 기준. Node는 소스 그대로 실행하며 별도 번들은 없다. Blender 모델 원본, 편집 스크립트와 웹 메시를 함께 유지한다. 플랫폼별 최신 검증 빌드만 보존하는 루트 원칙 25를 따른다.

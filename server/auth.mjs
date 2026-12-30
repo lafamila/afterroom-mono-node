@@ -7,6 +7,7 @@ import {
 } from 'node:crypto';
 
 import { loginLifetime, loginStore } from './login-store.mjs';
+import { createSocial } from './social.mjs';
 
 const SERVICE_CLAIM = 'https://lafamila.xyz/claims/service';
 const METHOD_CLAIM = 'https://lafamila.xyz/claims/authentication_method';
@@ -19,6 +20,7 @@ const KAKAO_GAME_MESSAGE = '카카오로 로그인한 경우 정책상 게임서
 export function createAuth(env = process.env, db = null) {
   const config = readConfig(env);
   const privateAccounts = new WeakMap();
+  const social = createSocial({ baseUrl: config.chatApiUrl, serviceKey: config.serviceKey, timeoutMs: config.timeoutMs });
   const logins = config.enabled && db ? loginStore(db, config.clientSecret) : null;
   logins?.purge();
   const jwks = new Map();
@@ -240,7 +242,6 @@ export function createAuth(env = process.env, db = null) {
       refreshToken: token.refresh_token,
       expiresAt,
       refreshPromise: null,
-      chatSessions: new Set(),
     });
     return account;
   }
@@ -261,7 +262,6 @@ export function createAuth(env = process.env, db = null) {
     privateAccounts.set(account, {
       session, until: record.expires, expiresAt: 0, refreshToken: record.refreshToken,
       refreshPromise: null,
-      chatSessions: new Set(),
     });
     return account;
   }
@@ -292,6 +292,7 @@ export function createAuth(env = process.env, db = null) {
         const updated = await verifyAccessToken(token.access_token, account);
         requirePrivateAccount(account); // Logout may have completed during rotation.
         if (secret.session) logins?.save(secret.session, secret.until, updated, token.refresh_token);
+        void social.disconnect(account);
         Object.assign(account, updated);
         secret.accessToken = token.access_token;
         secret.refreshToken = token.refresh_token;
@@ -310,6 +311,7 @@ export function createAuth(env = process.env, db = null) {
         }
         if ([400, 401, 403].includes(error?.status)) {
           if (secret.session) logins?.forget(secret.session);
+          void social.disconnect(account);
           privateAccounts.delete(account);
         }
         throw error;
@@ -320,47 +322,18 @@ export function createAuth(env = process.env, db = null) {
     return secret.refreshPromise;
   }
 
-  function requirePlayer(account) {
+  // Presence must never block the game loop. Only use a previously validated account.
+  async function connect(account) {
     const secret = requirePrivateAccount(account);
-    if (account.role !== 'player' && account.role !== 'superadmin') {
-      throw authError(403, '친구 초대에는 플레이어 권한이 필요합니다.');
-    }
-    return secret;
+    await social.connect(account, secret.accessToken, secret.expiresAt);
+    requirePrivateAccount(account);
+    return social;
   }
 
   async function friends(account) {
-    assertEnabled(config);
-    if (!config.chatApiUrl) throw authError(503, '친구 서비스를 사용할 수 없습니다.');
     await refresh(account);
-    const secret = requirePlayer(account);
-    const exchange = await jsonRequest(new URL('/api/session/exchange', config.chatApiUrl), {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${secret.accessToken}` },
-    }, '친구 서비스에 연결할 수 없습니다.');
-    let chat;
-    try {
-      requirePlayer(account);
-      chat = parseChatSession(exchange, account, config.serviceKey, secret.expiresAt);
-    } catch (error) {
-      if (typeof exchange?.token === 'string' && exchange.token) await revokeChatToken(exchange.token, config, request);
-      throw error;
-    }
-    secret.chatSessions.add(chat);
-    try {
-      const body = await jsonRequest(new URL('/api/friends', config.chatApiUrl), {
-        headers: { Authorization: `Bearer ${chat.token}` },
-      }, '친구 목록을 불러올 수 없습니다.');
-      requirePlayer(account);
-      if (!Array.isArray(body?.friends)) throw authError(502, '친구 목록 응답이 올바르지 않습니다.');
-      return body.friends.map((friend) => {
-        if (!friend || typeof friend.id !== 'string' || !friend.id || typeof friend.name !== 'string') {
-          throw authError(502, '친구 목록 응답이 올바르지 않습니다.');
-        }
-        return { id: friend.id, name: friend.name };
-      });
-    } finally {
-      await revokeChat(secret, config, request, chat);
-    }
+    await connect(account);
+    return social.list(account);
   }
 
   // Called both when the host sends an invite and when the recipient accepts.
@@ -370,7 +343,7 @@ export function createAuth(env = process.env, db = null) {
       throw authError(400, '친구 목록에서 상대를 선택해 주세요.');
     }
     const friend = (await friends(account)).find(({ id }) => id === friendId);
-    requirePlayer(account);
+    requirePrivateAccount(account);
     if (!friend) throw authError(403, '친구 관계를 확인할 수 없습니다.');
     return friend;
   }
@@ -380,8 +353,7 @@ export function createAuth(env = process.env, db = null) {
     privateAccounts.delete(account);
     if (!secret) return;
     if (secret.session) logins?.forget(secret.session);
-    await Promise.all([...secret.chatSessions].map((chat) => revokeChat(secret, config, request, chat)));
-    await revokeAuthToken(secret.refreshToken);
+    await Promise.all([social.disconnect(account), revokeAuthToken(secret.refreshToken)]);
     secret.accessToken = '';
     secret.refreshToken = '';
     secret.expiresAt = 0;
@@ -408,7 +380,7 @@ export function createAuth(env = process.env, db = null) {
 
   return {
     enabled: config.enabled, login, supportsSilentLogin, callback, refresh, remember, resume, purge: () => logins?.purge(), logout,
-    friends, invite,
+    connect, disconnect: social.disconnect, friendRevision: social.revision, friends, invite,
   };
 }
 
@@ -444,35 +416,6 @@ function readConfig(env) {
     timeoutMs: positiveInteger(env.AUTH_HTTP_TIMEOUT_MS, 5000),
     chatApiUrl: env.CHAT_API_URL?.trim() ? cleanOrigin(env.CHAT_API_URL, 'CHAT_API_URL') : null,
   };
-}
-
-function parseChatSession(value, account, serviceKey, sourceExpiresAt) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw authError(502, '친구 세션 응답이 올바르지 않습니다.');
-  const chatAccount = value.account;
-  const expiresAt = Date.parse(value.expiresAt);
-  if (typeof value.token !== 'string' || !value.token || typeof value.sessionId !== 'string' || !value.sessionId ||
-      value.serviceKey !== serviceKey || !chatAccount || typeof chatAccount !== 'object' ||
-      chatAccount.id !== account.id || !Number.isFinite(expiresAt) || expiresAt <= Date.now() || expiresAt > sourceExpiresAt) {
-    throw authError(502, '친구 세션 응답이 올바르지 않습니다.');
-  }
-  return { token: value.token, sessionId: value.sessionId, expiresAt };
-}
-
-async function revokeChat(secret, config, request, chat) {
-  secret.chatSessions.delete(chat);
-  if (!chat || !config.chatApiUrl) return;
-  await revokeChatToken(chat.token, config, request);
-}
-
-async function revokeChatToken(token, config, request) {
-  try {
-    await request(new URL('/api/session/current', config.chatApiUrl), {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  } catch {
-    // Chat sessions are short-lived and remain bounded by the source access token.
-  }
 }
 
 function validTokenResponse(value) {
