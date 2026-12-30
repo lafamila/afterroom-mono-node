@@ -6,6 +6,8 @@ import {
   verify,
 } from 'node:crypto';
 
+import { loginLifetime, loginStore } from './login-store.mjs';
+
 const SERVICE_CLAIM = 'https://lafamila.xyz/claims/service';
 const METHOD_CLAIM = 'https://lafamila.xyz/claims/authentication_method';
 const CATEGORY_CLAIM = 'https://lafamila.xyz/claims/service_category';
@@ -14,9 +16,11 @@ const ALLOWED_ROLES = new Set(['visitor', 'player', 'superadmin']);
 const ALLOWED_METHODS = new Set(['local', 'google', 'naver', 'kakao']);
 const KAKAO_GAME_MESSAGE = '카카오로 로그인한 경우 정책상 게임서비스는 이용할 수 없습니다. 다른 방식으로 로그인해주세요.';
 
-export function createAuth(env = process.env) {
+export function createAuth(env = process.env, db = null) {
   const config = readConfig(env);
   const privateAccounts = new WeakMap();
+  const logins = config.enabled && db ? loginStore(db, config.clientSecret) : null;
+  logins?.purge();
   const jwks = new Map();
   let jwksFetchedAt = 0;
 
@@ -213,9 +217,33 @@ export function createAuth(env = process.env) {
     return account;
   }
 
+  function remember(account, session) {
+    const secret = requirePrivateAccount(account);
+    secret.session = session;
+    secret.until = Date.now() + loginLifetime * 1000;
+    logins?.save(session, secret.until, account, secret.refreshToken);
+  }
+
+  // A restored identity is provisional until refresh() verifies a fresh signed token.
+  // Attach it synchronously so concurrent tabs share a single refresh rotation.
+  function resume(session) {
+    const record = logins?.load(session);
+    if (!record) return null;
+    const account = { id: record.id, authenticationMethod: record.authenticationMethod };
+    privateAccounts.set(account, {
+      session, until: record.expires, expiresAt: 0, refreshToken: record.refreshToken,
+      refreshPromise: null, chatSessions: new Set(),
+    });
+    return account;
+  }
+
   async function refresh(account) {
     assertEnabled(config);
     const secret = requirePrivateAccount(account);
+    if (secret.until <= Date.now()) {
+      await logout(account);
+      throw authError(401, '로그인 세션이 만료되었습니다.');
+    }
     if (secret.expiresAt - Date.now() > 60_000) return account;
     if (secret.refreshPromise) return secret.refreshPromise;
     secret.refreshPromise = (async () => {
@@ -230,6 +258,7 @@ export function createAuth(env = process.env) {
         if (!validTokenResponse(token)) throw authError(502, '로그인 갱신 응답이 올바르지 않습니다.');
         const updated = await verifyAccessToken(token.access_token, account);
         requirePrivateAccount(account); // Logout may have completed during rotation.
+        if (secret.session) logins?.save(secret.session, secret.until, updated, token.refresh_token);
         Object.assign(account, updated);
         secret.accessToken = token.access_token;
         secret.refreshToken = token.refresh_token;
@@ -238,7 +267,10 @@ export function createAuth(env = process.env) {
         return account;
       } catch (error) {
         if (typeof token?.refresh_token === 'string') await revokeAuthToken(token.refresh_token);
-        if (error?.status === 400 || error?.status === 401 || error?.status === 403) privateAccounts.delete(account);
+        if ([400, 401, 403].includes(error?.status)) {
+          if (secret.session) logins?.forget(secret.session);
+          privateAccounts.delete(account);
+        }
         throw error;
       } finally {
         secret.refreshPromise = null;
@@ -306,6 +338,7 @@ export function createAuth(env = process.env) {
     const secret = privateAccounts.get(account);
     privateAccounts.delete(account);
     if (!secret) return;
+    if (secret.session) logins?.forget(secret.session);
     await Promise.all([...secret.chatSessions].map((chat) => revokeChat(secret, config, request, chat)));
     await revokeAuthToken(secret.refreshToken);
     secret.accessToken = '';
@@ -332,7 +365,7 @@ export function createAuth(env = process.env) {
     }
   }
 
-  return { enabled: config.enabled, login, callback, refresh, friends, invite, logout };
+  return { enabled: config.enabled, login, callback, refresh, remember, resume, purge: () => logins?.purge(), friends, invite, logout };
 }
 
 function readConfig(env) {

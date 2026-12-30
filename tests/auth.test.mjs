@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { createServer } from 'node:http';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { DatabaseSync } from 'node:sqlite';
 import { afterEach, test } from 'node:test';
 
 import { createAuth } from '../server/auth.mjs';
+import { loginStore } from '../server/login-store.mjs';
+import { gameServer } from '../server/http.mjs';
 import { onboarding } from '../scripts/auth-onboarding.mjs';
 
 const servers = new Set();
@@ -177,6 +183,130 @@ test('disabled integration remains explicit and friend responses are identity-bo
   assert.equal(fixture.chatRevocations, 1);
 });
 
+test('stored sign-ins require both the session cookie and server secret and expire on time', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    const saved = loginStore(db, 'server-secret');
+    const key = 'a'.repeat(32);
+    const user = { id: 'one', authenticationMethod: 'local' };
+    const until = Date.now() + 60000;
+    saved.save(key, until, user, 'fixture-refresh');
+    assert.deepEqual(saved.load(key), { ...user, expires: until, refreshToken: 'fixture-refresh' });
+    assert.equal(saved.load('b'.repeat(32)), null);
+    assert.equal(loginStore(db, 'different-secret').load(key), null);
+    assert.equal(saved.load(key), null);
+    saved.save(key, until, user, 'fixture-refresh');
+    db.exec('UPDATE browser_logins SET sealed=zeroblob(80)');
+    assert.equal(saved.load(key), null);
+    saved.save(key, Date.now() - 1, user, 'fixture-refresh');
+    assert.equal(saved.load(key), null);
+    saved.save(key, Date.now() - 1, user, 'fixture-refresh');
+    saved.purge();
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM browser_logins').get().count, 0);
+  } finally { db.close(); }
+});
+
+test('persistent OhAuth session resumes once across concurrent requests and cannot return after logout or revocation', async (t) => {
+  const fixture = await fixtureServer();
+  const dir = mkdtempSync(join(tmpdir(), 'afterroom-login-'));
+  const publicOrigin = 'https://room.lafamila.xyz';
+  let server, base;
+  async function stop() {
+    if (server?.listening) await new Promise((resolve) => server.close(resolve));
+  }
+  async function start() {
+    server = gameServer({ ...fixture.env, DATA_DIR: dir, PUBLIC_ORIGIN: publicOrigin,
+      AFTERROOM_OIDC_REDIRECT_URI: publicOrigin + '/auth/callback' });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    base = 'http://127.0.0.1:' + server.address().port;
+  }
+  t.after(async () => {
+    await stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const jar = new Map();
+  const cookies = () => [...jar.entries()].map(pair => pair.join('=')).join('; ');
+  async function request(path, body) {
+    const response = await fetch(base + path, {
+      method: body ? 'POST' : 'GET', redirect: 'manual',
+      headers: { cookie: cookies(), origin: publicOrigin, 'content-type': 'application/json' },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    for (const cookie of response.headers.getSetCookie()) {
+      const [name, value] = cookie.split(';')[0].split('=');
+      jar.set(name, value);
+    }
+    return response;
+  }
+  async function login() {
+    const start = await request('/auth/login');
+    const params = new URL(start.headers.get('location')).searchParams;
+    fixture.expected = { nonce: params.get('nonce') };
+    const callback = await request('/auth/callback?code=valid&state=' + params.get('state'));
+    assert.equal(callback.headers.get('location'), '/');
+    const cookie = callback.headers.getSetCookie().find(value => value.startsWith('afterroom='));
+    assert.match(cookie, /HttpOnly; SameSite=Lax; Max-Age=604800; Secure/);
+    assert.doesNotMatch(cookie, /refresh-|access-|account-1/);
+  }
+  const state = async () => (await request('/api/state')).json();
+  await start();
+  const guest = (await state()).me;
+  await login();
+  assert.equal((await state()).me.id, 'account-1');
+  const signedIn = jar.get('afterroom');
+  await stop();
+  const database = readFileSync(join(dir, 'afterroom.sqlite'));
+  assert.equal(database.includes(signedIn), false);
+  assert.equal(database.includes('refresh-0'), false);
+  await start();
+  const restored = await Promise.all([state(), state(), state()]);
+  assert.equal(fixture.refreshRequests, 1);
+  for (const snapshot of restored) {
+    assert.deepEqual(snapshot.me, { id: 'account-1', name: '구름', role: 'visitor' });
+    assert.doesNotMatch(JSON.stringify(snapshot), /access_token|refresh_token|refresh-0|client_secret/);
+  }
+  await stop();
+  await start();
+  assert.equal((await state()).me.id, 'account-1');
+  assert.equal(fixture.lastRefreshToken, 'refresh-1');
+  assert.equal((await (await request('/api/action', {type: 'logout'})).json()).me.id, guest.id);
+  assert.equal(fixture.authRevocations, 1);
+  jar.set('afterroom', signedIn);
+  assert.equal((await state()).me.id, guest.id);
+  assert.equal(fixture.refreshRequests, 2);
+  await login();
+  await stop();
+  await start();
+  fixture.mode = 'changed-subject';
+  assert.equal((await state()).me.id, guest.id);
+  assert.equal((await state()).me.id, guest.id);
+  assert.equal(fixture.refreshRequests, 3);
+  fixture.mode = 'valid';
+  await login();
+  await stop();
+  await start();
+  fixture.mode = 'unavailable';
+  assert.equal((await request('/api/state')).status, 503);
+  fixture.mode = 'valid';
+  assert.equal((await state()).me.id, 'account-1');
+  await stop();
+  await start();
+  fixture.mode = 'revoked';
+  assert.equal((await state()).me.id, guest.id);
+  assert.equal((await state()).me.id, guest.id);
+  assert.equal(fixture.refreshRequests, 6);
+  fixture.mode = 'valid';
+  await login();
+  const previousCookie = jar.get('afterroom');
+  await stop();
+  await start();
+  fixture.mode = 'unavailable';
+  assert.equal((await (await request('/api/action', { type: 'logout' })).json()).me.id, guest.id);
+  jar.set('afterroom', previousCookie);
+  assert.equal((await state()).me.id, guest.id);
+  assert.equal(fixture.refreshRequests, 6);
+});
+
 async function signIn(fixture) {
   const auth = createAuth(fixture.env);
   const session = {};
@@ -212,7 +342,12 @@ async function fixtureServer(options = {}) {
     if (url.pathname === '/oauth/token') {
       const body = JSON.parse(await readBody(request));
       if (body.grant_type === 'authorization_code') fixture.codeVerifier = body.code_verifier;
-      if (body.grant_type === 'refresh_token') fixture.refreshRequests += 1;
+      if (body.grant_type === 'refresh_token') {
+        fixture.refreshRequests += 1;
+        fixture.lastRefreshToken = body.refresh_token;
+        if (fixture.mode === 'revoked') return json(response, 400, {error: 'invalid_grant'});
+        if (fixture.mode === 'unavailable') return json(response, 503, {error: 'unavailable'});
+      }
       const subject = fixture.mode === 'changed-subject' && body.grant_type === 'refresh_token' ? 'account-2' : 'account-1';
       const now = Math.floor(Date.now() / 1000);
       const common = { iss: fixture.mode === 'wrong-issuer' ? 'urn:other' : fixture.origin, sub: subject, iat: now, exp: fixture.mode === 'expired' ? now - 1 : now + fixture.accessLifetime };

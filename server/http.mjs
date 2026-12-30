@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { extname } from 'node:path'
 import { Economy } from './economy.mjs'
 import { createAuth } from './auth.mjs'
+import { loginLifetime } from './login-store.mjs'
 import { Game, requireRule } from './game.mjs'
 
 const mime = {
@@ -40,8 +41,8 @@ async function payload(req) {
 }
 
 export function gameServer(env = process.env) {
-  const auth = createAuth(env)
   const economy = new Economy(env.DATA_DIR)
+  const auth = createAuth(env, economy.db)
   economy.tick()
   const payouts = setInterval(() => {
     try {
@@ -275,7 +276,7 @@ export function gameServer(env = process.env) {
         res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' })
         return res.end(data)
       }
-      let key = req.headers.cookie?.match(/(?:^|; *)afterroom=([\w-]+)/)?.[1]
+      let key = req.headers.cookie?.match(/(?:^|; *)afterroom=([\w-]{32})(?:;|$)/)?.[1]
       let s = sessions.get(key)
       let guestCookie
       if (!s) {
@@ -289,15 +290,18 @@ export function gameServer(env = process.env) {
             (secure ? '; Secure' : '')
         }
         const profile = guest(secret)
-        s = { me: profile, guest: profile, loadout: [], active: Date.now(), rate: 0, window: 0 }
+        const account = auth.resume(key)
+        s = { me: account ?? profile, account, guest: profile, loadout: [], active: Date.now(), rate: 0, window: 0 }
+        if (account) sessions.set(key, s)
       }
-      function rotate() {
+      function rotate(signedIn = false) {
         sessions.delete(key)
         key = token()
         sessions.set(key, s)
         res.setHeader(
           'Set-Cookie',
-          'afterroom=' + key + '; Path=/; HttpOnly; SameSite=Lax' + (secure ? '; Secure' : ''),
+          'afterroom=' + key + '; Path=/; HttpOnly; SameSite=Lax' +
+            (signedIn ? '; Max-Age=' + loginLifetime : '') + (secure ? '; Secure' : ''),
         )
       }
       if (!sessions.has(key)) rotate()
@@ -323,7 +327,16 @@ export function gameServer(env = process.env) {
           }
           leave(s)
           s.me = s.account = account
-          rotate()
+          rotate(true)
+          try {
+            auth.remember(account, key)
+          } catch (error) {
+            await auth.logout(account)
+            s.account = null
+            s.me = s.guest
+            rotate()
+            throw error
+          }
           return redirect('/')
         } catch (error) {
           return redirect(
@@ -331,7 +344,15 @@ export function gameServer(env = process.env) {
           )
         }
       }
-      if (s.account) {
+      let a
+      if (req.method === 'POST' && path === '/api/action') {
+        const origin = env.PUBLIC_ORIGIN || 'http://' + req.headers.host
+        requireRule(req.headers.origin === origin, '출처가 일치하지 않습니다.', 403)
+        a = await payload(req)
+        validate()
+      }
+      // Always allow local logout even if the issuer is temporarily unreachable.
+      if (s.account && a?.type !== 'logout') {
         try {
           await auth.refresh(s.account)
         } catch (error) {
@@ -340,6 +361,7 @@ export function gameServer(env = process.env) {
             s.account = null
             s.me = s.guest
             rotate()
+            if (path === '/api/state' && req.method === 'GET') return json(state(s))
           }
           throw error
         }
@@ -352,10 +374,6 @@ export function gameServer(env = process.env) {
         return json({ friends })
       }
       requireRule(path === '/api/action' && req.method === 'POST', '찾을 수 없습니다.', 404)
-      const origin = env.PUBLIC_ORIGIN || 'http://' + req.headers.host
-      requireRule(req.headers.origin === origin, '출처가 일치하지 않습니다.', 403)
-      const a = await payload(req)
-      validate()
       if (a.type === 'logout') rotate()
       await action(s, a)
       validate()
@@ -370,11 +388,15 @@ export function gameServer(env = process.env) {
     }
   })
   const reaper = setInterval(() => {
+    try {
+      auth.purge()
+    } catch (error) {
+      console.error('Afterroom expired login cleanup', error.code)
+    }
     for (const [key, s] of sessions)
       if (Date.now() - s.active > (s.lobby ? 180000 : 86400000)) {
         leave(s)
         sessions.delete(key)
-        if (s.account) void auth.logout(s.account).catch(() => {})
       }
   }, 15000).unref()
   server.once('close', () => {
