@@ -52,8 +52,10 @@ export function gameServer(env = process.env) {
     }
   }, 1000).unref()
   const sessions = new Map(),
+    retired = new Map(),
     lobbies = new Map()
   const secure = env.PUBLIC_ORIGIN?.startsWith('https://')
+  const cookieOptions = '; Path=/; HttpOnly; SameSite=Lax' + (secure ? '; Secure' : '')
   function leave(s) {
     const lobby = s.lobby
     if (!lobby) return
@@ -101,15 +103,6 @@ export function gameServer(env = process.env) {
     const l = s.lobby,
       now = Date.now()
     if (a.type === 'leave') return leave(s)
-    if (a.type === 'logout') {
-      leave(s)
-      const old = s.account
-      s.account = null
-      s.me = s.guest
-      delete s.oidcTransaction
-      if (old) await auth.logout(old)
-      return
-    }
     if (a.type === 'name') {
       const name = typeof a.name === 'string' && a.name.trim()
       requireRule(!l && !s.account && name && name.length <= 16, '이름을 1~16자로 입력하세요.')
@@ -260,7 +253,7 @@ export function gameServer(env = process.env) {
       const url = new URL(req.url, 'http://localhost')
       const path = url.pathname
       if (path === '/health') return json({ ok: true })
-      if (!path.startsWith('/api/') && !path.startsWith('/auth/')) {
+      async function serveFile() {
         const file = path === '/' ? '/index.html' : path
         const type = mime[extname(file)]
         requireRule(
@@ -273,36 +266,51 @@ export function gameServer(env = process.env) {
           404,
         )
         const data = await readFile(new URL('../public' + file, import.meta.url))
-        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' })
+        res.writeHead(200, { 'Content-Type': type, 'Cache-Control': file === '/index.html' ? 'no-store' : 'no-cache' })
         return res.end(data)
       }
+      const home = (path === '/' || path === '/index.html') && req.method === 'GET' &&
+        auth.enabled && req.headers.accept?.includes('text/html') &&
+        (!req.headers['sec-fetch-dest'] || req.headers['sec-fetch-dest'] === 'document') &&
+        !url.searchParams.has('error') && !/(?:^|; *)afterroomSignedOut=1(?:;|$)/.test(req.headers.cookie ?? '')
+      if (!home && !path.startsWith('/api/') && !path.startsWith('/auth/')) return await serveFile()
       let key = req.headers.cookie?.match(/(?:^|; *)afterroom=([\w-]{32})(?:;|$)/)?.[1]
+      // A late poll from another tab must not replace the freshly rotated login cookie.
+      requireRule(!retired.has(key), '세션이 변경되었습니다.', 401)
       let s = sessions.get(key)
       let guestCookie
-      if (!s) {
-        let secret = req.headers.cookie?.match(/(?:^|; *)afterroomGuest=([\w-]{32})(?:;|$)/)?.[1]
+      let secret = req.headers.cookie?.match(/(?:^|; *)afterroomGuest=([\w-]{32})(?:;|$)/)?.[1]
+      function currentGuest() {
         if (!secret) {
           secret = token()
-          guestCookie =
-            'afterroomGuest=' +
-            secret +
-            '; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000' +
-            (secure ? '; Secure' : '')
+          guestCookie = 'afterroomGuest=' + secret + cookieOptions + '; Max-Age=31536000'
         }
         const profile = guest(secret)
+        return s?.guest.id === profile.id ? s.guest : profile
+      }
+      if (!s) {
+        const profile = currentGuest()
         const account = auth.resume(key)
         s = { me: account ?? profile, account, guest: profile, loadout: [], active: Date.now(), rate: 0, window: 0 }
         if (account) sessions.set(key, s)
       }
       function rotate(signedIn = false) {
+        if (signedIn) retired.set(key, Date.now() + 30000)
         sessions.delete(key)
         key = token()
         sessions.set(key, s)
         res.setHeader(
           'Set-Cookie',
-          'afterroom=' + key + '; Path=/; HttpOnly; SameSite=Lax' +
-            (signedIn ? '; Max-Age=' + loginLifetime : '') + (secure ? '; Secure' : ''),
+          'afterroom=' + key + cookieOptions + (signedIn ? '; Max-Age=' + loginLifetime : ''),
         )
+      }
+      function asGuest() {
+        leave(s)
+        s.account = null
+        s.me = s.guest = currentGuest()
+        delete s.oidcTransaction
+        rotate()
+        if (guestCookie) res.appendHeader('Set-Cookie', guestCookie)
       }
       if (!sessions.has(key)) rotate()
       if (guestCookie) res.appendHeader('Set-Cookie', guestCookie)
@@ -314,14 +322,27 @@ export function gameServer(env = process.env) {
         s.window = s.active
       }
       requireRule(++s.rate <= 55, '잠시 후 다시 시도하세요.', 429)
+      if (home) {
+        const available = () => current() && !s.account && !s.lobby && !s.oidcTransaction
+        if (available() && !(s.autoAfter > Date.now())) {
+          s.autoAfter = Date.now() + 60000
+          if (await auth.supportsSilentLogin() && available()) return redirect(auth.login(s, true))
+        }
+        return await serveFile()
+      }
       if (path === '/auth/login' && req.method === 'GET') {
         requireRule(!s.lobby && !s.account, '먼저 대기실에서 나가거나 로그아웃하세요.')
         return redirect(auth.login(s))
       }
       if (path === '/auth/callback' && req.method === 'GET') {
         try {
+          const silent = s.oidcTransaction?.silent
           const account = await auth.callback(s, url)
-          if (!current() || s.account || s.oidcTransaction) {
+          if (!account) {
+            s.autoAfter = Date.now() + 60000
+            return redirect('/')
+          }
+          if (!current() || s.account || s.oidcTransaction || (silent && s.lobby)) {
             await auth.logout(account)
             return redirect('/')
           }
@@ -330,11 +351,10 @@ export function gameServer(env = process.env) {
           rotate(true)
           try {
             auth.remember(account, key)
+            res.appendHeader('Set-Cookie', 'afterroomSignedOut=' + cookieOptions + '; Max-Age=0')
           } catch (error) {
             await auth.logout(account)
-            s.account = null
-            s.me = s.guest
-            rotate()
+            asGuest()
             throw error
           }
           return redirect('/')
@@ -352,15 +372,20 @@ export function gameServer(env = process.env) {
         validate()
       }
       // Always allow local logout even if the issuer is temporarily unreachable.
-      if (s.account && a?.type !== 'logout') {
+      if (path === '/api/action' && a?.type === 'logout') {
+        const old = s.account
+        asGuest()
+        res.appendHeader('Set-Cookie', 'afterroomSignedOut=1' + cookieOptions + '; Max-Age=' + loginLifetime)
+        if (old) await auth.logout(old)
+        validate()
+        return json(state(s))
+      }
+      if (s.account) {
         try {
           await auth.refresh(s.account)
         } catch (error) {
           if (current() && [400, 401, 403].includes(error.status)) {
-            leave(s)
-            s.account = null
-            s.me = s.guest
-            rotate()
+            asGuest()
             if (path === '/api/state' && req.method === 'GET') return json(state(s))
           }
           throw error
@@ -374,7 +399,6 @@ export function gameServer(env = process.env) {
         return json({ friends })
       }
       requireRule(path === '/api/action' && req.method === 'POST', '찾을 수 없습니다.', 404)
-      if (a.type === 'logout') rotate()
       await action(s, a)
       validate()
       json(state(s))
@@ -393,11 +417,14 @@ export function gameServer(env = process.env) {
     } catch (error) {
       console.error('Afterroom expired login cleanup', error.code)
     }
-    for (const [key, s] of sessions)
-      if (Date.now() - s.active > (s.lobby ? 180000 : 86400000)) {
+    for (const [key, expires] of retired) if (expires <= Date.now()) retired.delete(key)
+    for (const [key, s] of sessions) {
+      const idle = Date.now() - s.active
+      if (idle > (s.lobby ? 180000 : 86400000)) {
         leave(s)
         sessions.delete(key)
       }
+    }
   }, 15000).unref()
   server.once('close', () => {
     clearInterval(reaper)

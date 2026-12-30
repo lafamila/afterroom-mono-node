@@ -16,7 +16,7 @@
 | superadmin | Auth is_super_admin 기반. 방장 및 친구 검사를 동일 적용 |
 | OIDC | confidential authorization code, PKCE S256, nonce, state |
 | callback | http://localhost:3055/auth/callback 또는 PUBLIC_ORIGIN 아래 동일 경로 |
-| 시작 | GET /auth/login 으로 OhAuth 이동 |
+| 시작 | GET /auth/login 으로 OhAuth 이동. 홈에서 지원 여부를 확인한 뒤 prompt=none으로 기존 SSO 자동 연결 |
 | 검증 | 서버 서명·만료·정책 검사 및 갱신, HttpOnly 세션 쿠키, 최대 7일간 서버 측 암호화 갱신 정보로 재접속 복원 |
 | 인가 | player 이상은 친구 목록·초대 가능. 수락 시 관계 재검사 |
 | 거부 | 해당 세션에 오류 안내, 카카오 게임 제한 준수 |

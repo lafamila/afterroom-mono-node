@@ -183,6 +183,50 @@ test('disabled integration remains explicit and friend responses are identity-bo
   assert.equal(fixture.chatRevocations, 1);
 });
 
+test('only a supported issuer can start one passive login from a top-level game page', async (t) => {
+  const fixture = await fixtureServer();
+  const server = gameServer(fixture.env);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const page = (path, cookie = '') => fetch(base + path, {
+    redirect: 'manual', headers: { accept: 'text/html', cookie },
+  });
+  const cookie = res => res.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+  assert.equal((await page('/?error=cancelled')).status, 200);
+  assert.equal((await page('/', 'afterroomSignedOut=1')).status, 200);
+  assert.equal((await page('/api/state')).status, 200);
+
+  const first = await page('/');
+  assert.equal(first.status, 303);
+  const url = new URL(first.headers.get('location'));
+  assert.equal(url.origin, fixture.origin);
+  assert.equal(url.searchParams.get('prompt'), 'none');
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.ok(url.searchParams.has('nonce'));
+  const jar = cookie(first);
+  const callback = await page('/auth/callback?error=login_required&state=' + url.searchParams.get('state'), jar);
+  assert.equal(callback.headers.get('location'), '/');
+  assert.equal((await page('/', jar)).status, 200);
+  assert.equal((await (await page('/api/state', jar)).json()).me.role, 'guest');
+  assert.equal(fixture.refreshRequests, 0);
+
+  const manual = await page('/auth/login', jar);
+  assert.equal(new URL(manual.headers.get('location')).searchParams.has('prompt'), false);
+  const next = await page('/index.html');
+  const params = new URL(next.headers.get('location')).searchParams;
+  fixture.expected = { nonce: params.get('nonce') };
+  const signed = await page('/auth/callback?code=valid&state=' + params.get('state'), cookie(next));
+  assert.equal(signed.headers.get('location'), '/');
+  assert.equal((await page('/', cookie(signed))).status, 200);
+  assert.equal((await (await page('/api/state', cookie(signed))).json()).me.id, 'account-1');
+
+  for (const mode of ['legacy', 'wrong-discovery']) {
+    fixture.mode = mode;
+    assert.equal(await createAuth(fixture.env).supportsSilentLogin(), false);
+  }
+});
+
 test('stored sign-ins require both the session cookie and server secret and expire on time', () => {
   const db = new DatabaseSync(':memory:');
   try {
@@ -245,13 +289,17 @@ test('persistent OhAuth session resumes once across concurrent requests and cann
     const callback = await request('/auth/callback?code=valid&state=' + params.get('state'));
     assert.equal(callback.headers.get('location'), '/');
     const cookie = callback.headers.getSetCookie().find(value => value.startsWith('afterroom='));
-    assert.match(cookie, /HttpOnly; SameSite=Lax; Max-Age=604800; Secure/);
+    assert.match(cookie, /HttpOnly; SameSite=Lax; Secure; Max-Age=604800/);
     assert.doesNotMatch(cookie, /refresh-|access-|account-1/);
   }
   const state = async () => (await request('/api/state')).json();
   await start();
   const guest = (await state()).me;
+  const stale = cookies();
   await login();
+  const late = await fetch(base + '/api/state', {headers: {cookie: stale}});
+  assert.equal(late.status, 401);
+  assert.equal(late.headers.has('set-cookie'), false);
   assert.equal((await state()).me.id, 'account-1');
   const signedIn = jar.get('afterroom');
   await stop();
@@ -259,6 +307,10 @@ test('persistent OhAuth session resumes once across concurrent requests and cann
   assert.equal(database.includes(signedIn), false);
   assert.equal(database.includes('refresh-0'), false);
   await start();
+  fixture.mode = 'keys-unavailable';
+  assert.equal((await request('/api/state')).status, 503);
+  assert.equal(fixture.refreshRequests, 0, 'a cold service should fetch verification keys before rotating');
+  fixture.mode = 'valid';
   const restored = await Promise.all([state(), state(), state()]);
   assert.equal(fixture.refreshRequests, 1);
   for (const snapshot of restored) {
@@ -305,6 +357,13 @@ test('persistent OhAuth session resumes once across concurrent requests and cann
   jar.set('afterroom', previousCookie);
   assert.equal((await state()).me.id, guest.id);
   assert.equal(fixture.refreshRequests, 6);
+  fixture.mode = 'valid';
+  await login();
+  jar.delete('afterroomGuest');
+  const differentGuest = await (await request('/api/action', { type: 'logout' })).json();
+  assert.notEqual(differentGuest.me.id, guest.id, 'deleted guest cookie must not restore the old wallet');
+  assert.ok(jar.has('afterroomGuest'));
+  assert.equal((await state()).me.id, differentGuest.me.id);
 });
 
 async function signIn(fixture) {
@@ -338,7 +397,16 @@ async function fixtureServer(options = {}) {
   };
   const server = createServer(async (request, response) => {
     const url = new URL(request.url, fixture.origin);
-    if (url.pathname === '/oauth/jwks') return json(response, 200, { keys: [jwk] });
+    if (url.pathname === '/.well-known/openid-configuration') {
+      return json(response, 200, {
+        issuer: fixture.mode === 'wrong-discovery' ? 'https://unexpected.invalid' : fixture.origin,
+        prompt_values_supported: fixture.mode === 'legacy' ? ['select_account'] : ['select_account', 'none'],
+      });
+    }
+    if (url.pathname === '/oauth/jwks') {
+      if (fixture.mode === 'keys-unavailable') return json(response, 503, {});
+      return json(response, 200, { keys: [jwk] });
+    }
     if (url.pathname === '/oauth/token') {
       const body = JSON.parse(await readBody(request));
       if (body.grant_type === 'authorization_code') fixture.codeVerifier = body.code_verifier;

@@ -23,13 +23,14 @@ export function createAuth(env = process.env, db = null) {
   logins?.purge();
   const jwks = new Map();
   let jwksFetchedAt = 0;
+  let discoveryUntil = 0, discovery;
 
   async function request(url, init = {}, fallback = '인증 서비스에 연결할 수 없습니다.') {
     try {
       return await fetch(url, {
         ...init,
         redirect: 'manual',
-        signal: AbortSignal.timeout(config.timeoutMs),
+        signal: init.signal ?? AbortSignal.timeout(config.timeoutMs),
       });
     } catch {
       throw authError(503, fallback);
@@ -52,8 +53,7 @@ export function createAuth(env = process.env, db = null) {
     return body;
   }
 
-  async function getJwk(kid) {
-    if (Date.now() - jwksFetchedAt < 300_000 && jwks.has(kid)) return jwks.get(kid);
+  async function fetchJwks() {
     const response = await request(config.jwksUrl, {}, '로그인 서명 키를 확인할 수 없습니다.');
     if (!response.ok) throw authError(503, '로그인 서명 키를 확인할 수 없습니다.');
     const body = await response.json().catch(() => ({}));
@@ -63,6 +63,10 @@ export function createAuth(env = process.env, db = null) {
       if (key && typeof key === 'object' && typeof key.kid === 'string') jwks.set(key.kid, key);
     }
     jwksFetchedAt = Date.now();
+  }
+
+  async function getJwk(kid) {
+    if (Date.now() - jwksFetchedAt >= 300_000 || !jwks.has(kid)) await fetchJwks();
     return jwks.get(kid);
   }
 
@@ -146,14 +150,36 @@ export function createAuth(env = process.env, db = null) {
     }, fallback);
   }
 
-  function login(session) {
+  // Older OhAuth releases only support interactive authorization. Never redirect
+  // a guest to an unsupported provider or take endpoints from discovery.
+  async function supportsSilentLogin() {
+    if (!config.enabled) return false;
+    if (Date.now() >= discoveryUntil) {
+      discoveryUntil = Date.now() + 60_000;
+      discovery = request(config.discoveryUrl, {
+        signal: AbortSignal.timeout(Math.min(config.timeoutMs, 1500)),
+      }).then(async response => {
+        if (!response.ok) {
+          await response.body?.cancel();
+          return false;
+        }
+        const doc = await response.json();
+        return doc?.issuer === config.issuerUrl && Array.isArray(doc.prompt_values_supported) &&
+          doc.prompt_values_supported.includes('none');
+      }).catch(() => false);
+    }
+    return discovery;
+  }
+
+  function login(session, silent = false) {
     assertEnabled(config);
     if (!session || typeof session !== 'object') throw authError(500, '로그인 세션을 시작할 수 없습니다.');
     const state = randomToken(32);
     const verifier = randomToken(48);
     const nonce = randomToken(32);
-    session.oidcTransaction = { state, verifier, nonce, expiresAt: Date.now() + config.transactionTtlMs };
+    session.oidcTransaction = { state, verifier, nonce, silent, expiresAt: Date.now() + config.transactionTtlMs };
     const url = new URL(config.authorizeUrl);
+    if (silent) url.searchParams.set('prompt', 'none');
     url.searchParams.set('client_id', config.clientId);
     url.searchParams.set('redirect_uri', config.redirectUri);
     url.searchParams.set('response_type', 'code');
@@ -175,7 +201,9 @@ export function createAuth(env = process.env, db = null) {
     const state = callbackUrl.searchParams.get('state');
     if (!state || !safeEqual(state, transaction.state)) throw authError(400, '로그인 요청 상태가 일치하지 않습니다.');
     delete session.oidcTransaction;
-    if (callbackUrl.searchParams.get('error')) {
+    const error = callbackUrl.searchParams.get('error');
+    if (error) {
+      if (transaction.silent && ['login_required', 'interaction_required', 'consent_required', 'account_selection_required', 'invalid_request'].includes(error)) return null;
       throw authError(401, callbackUrl.searchParams.get('error_code') === 'AUTHENTICATION_METHOD_NOT_ALLOWED'
         ? KAKAO_GAME_MESSAGE
         : '로그인이 취소되었거나 승인되지 않았습니다.');
@@ -232,7 +260,8 @@ export function createAuth(env = process.env, db = null) {
     const account = { id: record.id, authenticationMethod: record.authenticationMethod };
     privateAccounts.set(account, {
       session, until: record.expires, expiresAt: 0, refreshToken: record.refreshToken,
-      refreshPromise: null, chatSessions: new Set(),
+      refreshPromise: null,
+      chatSessions: new Set(),
     });
     return account;
   }
@@ -249,6 +278,10 @@ export function createAuth(env = process.env, db = null) {
     secret.refreshPromise = (async () => {
       let token;
       try {
+        // A cold service must be able to verify the new access token before
+        // consuming its only stored refresh token.
+        if (!jwks.size || Date.now() - jwksFetchedAt >= 300_000) await fetchJwks();
+        requirePrivateAccount(account);
         token = await exchangeToken({
           grant_type: 'refresh_token',
           client_id: config.clientId,
@@ -266,7 +299,15 @@ export function createAuth(env = process.env, db = null) {
         account.expiresAt = secret.expiresAt;
         return account;
       } catch (error) {
-        if (typeof token?.refresh_token === 'string') await revokeAuthToken(token.refresh_token);
+        if (error.status === 503 && validTokenResponse(token) && privateAccounts.get(account) === secret) {
+          // The issuer rotated keys during the exchange. Keep the successor for
+          // retry, but never accept unverified identity or access claims.
+          secret.refreshToken = token.refresh_token;
+          secret.expiresAt = 0;
+          if (secret.session) logins?.save(secret.session, secret.until, account, secret.refreshToken);
+        } else if (typeof token?.refresh_token === 'string') {
+          await revokeAuthToken(token.refresh_token);
+        }
         if ([400, 401, 403].includes(error?.status)) {
           if (secret.session) logins?.forget(secret.session);
           privateAccounts.delete(account);
@@ -365,7 +406,10 @@ export function createAuth(env = process.env, db = null) {
     }
   }
 
-  return { enabled: config.enabled, login, callback, refresh, remember, resume, purge: () => logins?.purge(), friends, invite, logout };
+  return {
+    enabled: config.enabled, login, supportsSilentLogin, callback, refresh, remember, resume, purge: () => logins?.purge(), logout,
+    friends, invite,
+  };
 }
 
 function readConfig(env) {
@@ -387,6 +431,7 @@ function readConfig(env) {
   return {
     enabled: Boolean(clientId && clientSecret),
     issuerUrl,
+    discoveryUrl: new URL('/.well-known/openid-configuration', apiBaseUrl),
     authorizeUrl: new URL('/oauth/authorize', publicBaseUrl),
     tokenUrl: new URL('/oauth/token', apiBaseUrl),
     revokeUrl: new URL('/oauth/revoke', apiBaseUrl),
