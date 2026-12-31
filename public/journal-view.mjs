@@ -4,7 +4,6 @@ import { doorLimit, objectLimit, conditions } from './journal-map.mjs'
 import { half, walls, trace } from './journal-layout.mjs'
 
 const symbols = {
-  book: 'M5 3h13a2 2 0 0 1 2 2v15H6a2 2 0 0 1-2-2V4a1 1 0 0 1 1-1Zm3 0v17M2 7h4m-4 5h4m-4 5h4m6-9h5m-5 4h3',
   plus: 'M5 12h14M12 5v14', minus: 'M5 12h14',
   undo: 'M9 4 3 10l6 6M3 10h11q7 0 7 6v3',
   redo: 'm15 4 6 6-6 6m6-6H10q-7 0-7 6v3',
@@ -24,13 +23,13 @@ const palette = Object.entries(kinds).map(([kind, spec]) =>
 export const journalPage = `
   <div id="journal">
     <div id="jn-head">
-      <div id="jn-title">${icon('book')}</div>
+      <div id="jn-title"><img src="/mark.svg" alt="" /></div>
       <div id="jn-stats"></div>
       <span id="jn-time"></span>
       <button id="jn-new" data-action="room">${icon('plus')}방 기록하기</button>
     </div>
     <div id="jn-board" aria-label="수첩 지도">
-      <div id="jn-intro"><img src="/journal-paper.svg" alt="" draggable="false"/></div>
+      <div id="jn-intro"><div class="jn-print" aria-hidden="true"><img src="/journal-paper.svg" alt="" draggable="false"/></div></div>
       <div id="jn-plane"></div>
     </div>
     <div id="jn-foot">
@@ -48,13 +47,15 @@ export const journalPage = `
     </div>
   </div>`
 
-const doorArt = `<svg viewBox="0 0 40 40" aria-hidden="true" stroke="#382e20" stroke-width="2">
-  <path d="M6 35V5h27v30" fill="#f7ebcf"/>
-  <path d="M10 35V9h19v26" fill="#39342c"/>
-  <path d="M10 35V9l14 3v25Z" fill="#c9864f"/>
-  <path d="M13 12l8 2v7l-8-1zm0 12 8 1v8l-8-1z" stroke="#88512d" stroke-width="1.2"/>
-  <circle cx="21" cy="23" r="1.6" fill="#ffdfa4" stroke-width="1.2"/>
-  <path d="M3 35h7m14 0h12"/></svg>`
+const doorArt = `<svg viewBox="0 0 40 40" aria-hidden="true">
+  <g stroke="currentColor" stroke-linejoin="miter">
+    <path d="M7 34V5h26v29" stroke-width="2.4"/>
+    <path d="M10 34V8h20v26Z" fill="currentColor"/>
+    <path d="m11 8 12 4v24l-12-2Z" fill="var(--stock)"/>
+    <path d="M26 10h2v22h-2" stroke="var(--stock)"/>
+    <path d="M4 35h7m12 0h13M18 24h3"/>
+    <path d="M16 2h8" stroke-width="2.5"/>
+  </g></svg>`
 const names = { '': '없음', on: 'ON', off: 'OFF', carry: '소지', use: '사용', open: '열림', closed: '닫힘' }
 const number = room => String(room.number).padStart(2, '0')
 const roomName = room => '방 ' + number(room)
@@ -97,7 +98,7 @@ export function linesHTML(rooms, links, pins, chosen) {
     if (link.condition) labels.push({ x, y })
     const label = roomName(a.room) + ' ' + pinName(a) + ' → ' + roomName(b.room) + ' ' + pinName(b)
     const note = link.condition && `<g class="jn-tag" transform="translate(${x} ${y})">
-      <rect x="-18" y="-11" width="36" height="22" rx="4"/>
+      <rect x="-18" y="-11" width="36" height="22"/>
       <text text-anchor="middle" y="4">${names[link.condition]}</text></g>`
     return `<g class="jn-link ${a.kind ? 'jn-condition' : 'jn-route'}${selected(link.id, chosen)}"
       data-link="${link.id}" tabindex="0" role="button" aria-label="${label}${link.condition ? ' ' + names[link.condition] : ''}">
