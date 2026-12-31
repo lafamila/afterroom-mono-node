@@ -1,6 +1,6 @@
 import { canWrite, clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
 import { createSprayer } from './spray.mjs'
-import { createScene } from './scene.mjs'
+import { createRenderer } from './graphics/renderer.mjs'
 import { emoteDuration, emotes } from './emotes.mjs'
 import { deadlineEffects } from './graphics/deadline.mjs'
 
@@ -10,14 +10,13 @@ function clock(ms) {
 }
 
 export function createPlay({ $, audio, send, open, close, toast, escape, sound }) {
-  const canvas = $('view'),
-    dialog = $('dialog'),
-    chat = $('chat')
+  let canvas = $('view')
+  const dialog = $('dialog'), chat = $('chat'), graphics = $('graphics-status')
   const touch = matchMedia('(pointer:coarse),(max-width:760px)')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const keys = new Set()
   const camera = { x: 0, z: 0, y: 1.59, yaw: 0, pitch: 0, held: null, warning: 0, roll: 0, emote: null, preview: null }
-  const spray = createSprayer(canvas, camera, audio, send)
+  let spray = createSprayer(canvas, camera, audio, send)
   let aiming = false
   /** @type {'mouse'|'key'|'touch'|null} */
   let drawing = null
@@ -33,8 +32,6 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   let game,
     myId,
     lobby,
-    scene,
-    loading,
     frame,
     last = 0,
     foot = 0,
@@ -56,7 +53,32 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   let pushing = false,
     pushDue = 0,
     pushBusy = false
-  const active = () => game && !game.result && !dialog.open && chat.hidden && !transit
+  const active = () => game && !game.result && graphics.hidden && !dialog.open && chat.hidden && !transit
+  const renderer = createRenderer(canvas, {
+    replace(next) {
+      canvas = next
+      spray = createSprayer(canvas, camera, audio, send)
+      bindCanvas()
+    },
+    status(phase) {
+      const blocked = phase === 'recovering' || phase === 'failed'
+      graphics.hidden = !blocked || !!game?.result
+      if (!blocked) return
+      if (dialog.open && $('emote-picker')) close()
+      if (!chat.hidden) {
+        chat.hidden = true
+        $('message').blur()
+      }
+      clear()
+      audio.ambience(null)
+      document.exitPointerLock?.()
+      $('graphics-message').textContent = phase === 'failed'
+        ? '게임 화면을 다시 열지 못했습니다.' : '게임 화면을 복구하고 있습니다.'
+      $('graphics-retry').hidden = phase !== 'failed'
+    },
+  })
+  $('graphics-retry').onclick = renderer.restart
+  $('graphics-leave').onclick = () => send('leave')
   function clear() {
     endStroke()
     pushing = false
@@ -68,6 +90,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   window.addEventListener('blur', clear)
   function stop() {
     cancelAnimationFrame(frame)
+    renderer.stop()
     setAim(false)
     resumeLook = false
     document.exitPointerLock?.()
@@ -96,19 +119,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
         dialog.close()
         chat.hidden = true
         eventId = 0
-        if (!scene && !loading) {
-          loading = createScene(canvas)
-            .then((result) => (scene = result))
-            .catch((error) => {
-              open(
-                '그래픽 초기화 실패',
-                '<p>' + escape(error.message) + '</p><button id="quit" class="secondary">나가기</button>',
-                true,
-              )
-              $('quit').onclick = () => send('leave')
-            })
-            .finally(() => (loading = null))
-        }
+        renderer.start()
         last = performance.now()
         frame = requestAnimationFrame(draw)
       }
@@ -202,11 +213,12 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     for (const e of g.events)
       if (e.id > eventId) {
         eventId = e.id
-        if (e.event === 'locked' && !scene?.tryLockedDoor(g.room, e.doorId)) continue
+        if (e.event === 'locked' && !renderer.scene?.tryLockedDoor(g.room, e.doorId)) continue
         const pan = ((e.x - camera.x) * Math.cos(camera.yaw) + (e.z - camera.z) * Math.sin(camera.yaw)) / 5
         audio.play(e.event, e.kind, clamp(pan, -1, 1), Math.min(1, 2 / (1 + distance(e, camera))))
       }
     if (finish) {
+      graphics.hidden = true
       clear()
       chat.hidden = true
       renderFrame(performance.now())
@@ -366,7 +378,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     frame = requestAnimationFrame(draw)
     const dt = Math.min(0.08, (time - last) / 1000)
     last = time
-    if (active() && scene) {
+    if (active() && renderer.scene) {
       const horizontal = +keys.has('ArrowRight') - +keys.has('ArrowLeft')
       const vertical = +keys.has('ArrowUp') - +keys.has('ArrowDown')
       if (horizontal || vertical) look(horizontal * dt * 2.25, vertical * dt * 1.6)
@@ -429,6 +441,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
         lobby.players.length
     if ($('progress').textContent !== progress) $('progress').textContent = progress
     for (const el of $('chats').children) if (+el.dataset.until <= now) el.hidden = true
+    const scene = renderer.scene
     if (scene) {
       if (aiming && active()) {
         const inRange = spray.target(game, canvas.clientWidth / 2, canvas.clientHeight / 2)
@@ -440,7 +453,12 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
         $('emote-label').style.setProperty('--life', String(clamp(life, 0, 1)))
         $('my-emote').hidden = life <= 0
       }
-      scene.draw(spray.preview(game.room), camera, game.objects, game.players, time / 1000, now)
+      try {
+        scene.draw(spray.preview(game.room), camera, game.objects, game.players, time / 1000, now)
+      } catch (error) {
+        renderer.failed(error)
+        return
+      }
       if (!game.result) audio.ambience(game.room, game.objects, camera)
     }
   }
@@ -604,7 +622,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     }
     if ((code === 'KeyE' || code === 'KeyR') && !useLabel(item)) return
     if (item.locked) {
-      if (!scene.tryLockedDoor(game.room, item.id)) return
+      if (!renderer.scene?.tryLockedDoor(game.room, item.id)) return
       audio.play('locked')
       if (game.players.length) {
         if (pending) await pending
@@ -669,7 +687,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     audio.play(event[type] ?? type, item.kind)
   }
   document.addEventListener('keydown', (e) => {
-    if (!game || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+    if (!game || !graphics.hidden || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
     if (dialog.open) {
       if ($('emote-picker') && !e.repeat) {
         if (/^(Digit|Numpad)[1-5]$/.test(e.code)) {
@@ -715,7 +733,6 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     camera.held &&
     Math.abs(e.clientX / canvas.clientWidth - 0.75) < 0.15 &&
     e.clientY > canvas.clientHeight * 0.68
-  canvas.oncontextmenu = (e) => e.preventDefault()
   const sampleCenter = () => spray.sample(game, canvas.clientWidth / 2, canvas.clientHeight / 2)
   function beginSpray(source) {
     if (camera.held?.remaining === 0) return audio.play('empty', 'spray')
@@ -725,11 +742,6 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (!sampleCenter()) toast('가까운 벽이나 바닥을 조준하세요.')
   }
   const fromTouch = (event) => event.sourceCapabilities?.firesTouchEvents
-  canvas.onmousedown = (e) => {
-    if (!active() || e.button !== 0 || fromTouch(e)) return
-    if (!captured) lockMouse()
-    if (camera.held?.kind === 'spray') beginSpray('mouse')
-  }
   document.addEventListener('mouseup', (e) => {
     if (e.button === 0 && drawing === 'mouse') endStroke()
   })
@@ -738,50 +750,59 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     look(e.movementX * 0.0025, -e.movementY * 0.0025)
     if (drawing === 'mouse' || drawing === 'key') sampleCenter()
   })
-  canvas.onpointerdown = (e) => {
-    if (!active() || e.pointerType === 'mouse') return
-    e.preventDefault()
-    if (e.pointerType === 'touch' && drag != null) {
+  function bindCanvas() {
+    canvas.oncontextmenu = (e) => e.preventDefault()
+    canvas.onmousedown = (e) => {
+      if (!active() || e.button !== 0 || fromTouch(e)) return
+      if (!captured) lockMouse()
+      if (camera.held?.kind === 'spray') beginSpray('mouse')
+    }
+    canvas.onpointerdown = (e) => {
+      if (!active() || e.pointerType === 'mouse') return
+      e.preventDefault()
+      if (e.pointerType === 'touch' && drag != null) {
+        tap = null
+        pause()
+        return
+      }
+      lastX = e.clientX
+      lastY = e.clientY
+      if (touch.matches) tap = { x: lastX, y: lastY }
+      drag = e.pointerId
+      canvas.setPointerCapture(e.pointerId)
+      if (aiming && e.button === 0 && !(touch.matches && onHeld(e))) {
+        if (camera.held?.remaining === 0) return audio.play('empty', 'spray')
+        flush()
+        drawing = spray.sample(game, lastX, lastY) ? 'touch' : null
+      }
+    }
+    canvas.onpointercancel = () => {
+      drag = tap = null
+      endStroke()
+    }
+    canvas.onpointerup = (e) => {
+      if (e.pointerId !== drag) return
+      drag = null
+      if (drawing) endStroke()
+      else if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 12) {
+        if (onHeld(e)) {
+          if (camera.held.kind === 'spray') {
+            setAim(!aiming)
+            toast(aiming ? '그리기' : '둘러보기')
+          } else interact('KeyR')
+        } else if (aiming && camera.held?.remaining !== 0) toast('가까운 벽이나 바닥을 터치하세요.')
+      }
       tap = null
-      pause()
-      return
     }
-    lastX = e.clientX
-    lastY = e.clientY
-    if (touch.matches) tap = { x: lastX, y: lastY }
-    drag = e.pointerId
-    canvas.setPointerCapture(e.pointerId)
-    if (aiming && e.button === 0 && !(touch.matches && onHeld(e))) {
-      if (camera.held?.remaining === 0) return audio.play('empty', 'spray')
-      flush()
-      drawing = spray.sample(game, lastX, lastY) ? 'touch' : null
+    canvas.onpointermove = (e) => {
+      if (!active() || e.pointerType === 'mouse' || e.pointerId !== drag || document.pointerLockElement) return
+      if (drawing) spray.sample(game, e.clientX, e.clientY)
+      else look((e.clientX - lastX) * 0.006, (lastY - e.clientY) * 0.006)
+      lastX = e.clientX
+      lastY = e.clientY
     }
   }
-  canvas.onpointercancel = () => {
-    drag = tap = null
-    endStroke()
-  }
-  canvas.onpointerup = (e) => {
-    if (e.pointerId !== drag) return
-    drag = null
-    if (drawing) endStroke()
-    else if (tap && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) < 12) {
-      if (onHeld(e)) {
-        if (camera.held.kind === 'spray') {
-          setAim(!aiming)
-          toast(aiming ? '그리기' : '둘러보기')
-        } else interact('KeyR')
-      } else if (aiming && camera.held?.remaining !== 0) toast('가까운 벽이나 바닥을 터치하세요.')
-    }
-    tap = null
-  }
-  canvas.onpointermove = (e) => {
-    if (!active() || e.pointerType === 'mouse' || e.pointerId !== drag || document.pointerLockElement) return
-    if (drawing) spray.sample(game, e.clientX, e.clientY)
-    else look((e.clientX - lastX) * 0.006, (lastY - e.clientY) * 0.006)
-    lastX = e.clientX
-    lastY = e.clientY
-  }
+  bindCanvas()
   const pad = $('stick')
   pad.onpointerdown = (e) => {
     stick = e.pointerId

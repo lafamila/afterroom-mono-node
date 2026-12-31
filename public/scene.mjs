@@ -1,13 +1,13 @@
 import { doorRattleSeconds, kinds } from './rules.mjs'
 import { lensFor } from './walls.mjs'
 import { emotes } from './emotes.mjs'
-import { createSurfaces, TextLayer } from './graphics/surfaces.mjs'
+import { createSurfaces, nameCount, TextLayer } from './graphics/surfaces.mjs'
 import { buildPaint, buildRoom, Material, Mesh, rgb, roomGeometryKey } from './graphics/architecture.mjs'
 import { lightCapacity, program, upload } from './graphics/program.mjs'
 import { carriedPose, dyePalette, grips, markPlayer, pivots, playerPose } from './graphics/player.mjs'
 
-async function loadModel(name) {
-  const response = await fetch('/models/' + name + '.json')
+async function loadModel(name, signal) {
+  const response = await fetch('/models/' + name + '.json', { signal })
   if (!response.ok) throw new Error('모델을 불러오지 못했습니다. ' + name)
   const model = await response.json()
   const { positions, normals, colors, indices, handsetFirst, sockets, restArmFirst } = model
@@ -54,9 +54,18 @@ export function handlePress(elapsed) {
   return -.06 * Math.sin((elapsed - .38) / .08 * Math.PI)
 }
 
-export async function createScene(canvas) {
-  const gl = canvas.getContext('webgl2', { alpha: false, antialias: true, powerPreference: 'high-performance' })
-  if (!gl) throw new Error('WebGL 2를 사용할 수 없습니다. 브라우저의 그래픽 가속을 확인하세요.')
+export async function createScene(canvas, { compact = false, signal = undefined } = {}) {
+  const gl = canvas.getContext('webgl2', {
+    alpha: false, antialias: !compact, powerPreference: compact ? 'default' : 'high-performance',
+  })
+  function checkContext() {
+    if (signal?.aborted) throw new DOMException('탐사를 종료했습니다.', 'AbortError')
+    if (!gl || gl.isContextLost()) throw new Error('그래픽 연결이 끊어졌습니다.')
+  }
+  function checkMemory() {
+    if (gl.getError() === gl.OUT_OF_MEMORY) throw new Error('그래픽 메모리가 부족합니다.')
+  }
+  checkContext()
   const shader = program(gl)
   const u = shader.locations
   const meshes = {}
@@ -64,31 +73,61 @@ export async function createScene(canvas) {
   const models = [...Object.keys(kinds), 'player', ...arms, 'pointHand', 'cabinetOpen', 'sprayEmpty', 'lever', 'pushBar']
   let restArmFirst, leftStart, rightCount, sockets
   const originalColors = dyePalette()
-  const load = Promise.all(models.map(async kind => {
-    const model = await loadModel(kind)
-    meshes[kind] = upload(gl, model)
-    if (kind === 'player') {
-      restArmFirst = model.restArmFirst
-      leftStart = model.leftStart
-      rightCount = model.indices.length - restArmFirst
-      sockets = model.sockets
-      gl.uniform3fv(u.joints, pivots(sockets))
+  // Bound JSON parsing and buffer uploads on memory-constrained devices.
+  // A restored WebGL context has the same JS identity but none of its former resources.
+  let surfaces, released = false
+  async function loadNext() {
+    while (models.length) {
+      const kind = models.pop()
+      const model = await loadModel(kind, signal)
+      if (released) return
+      checkContext()
+      meshes[kind] = upload(gl, model)
+      if (kind === 'player') {
+        restArmFirst = model.restArmFirst
+        leftStart = model.leftStart
+        rightCount = model.indices.length - restArmFirst
+        sockets = model.sockets
+        gl.uniform3fv(u.joints, pivots(sockets))
+      }
     }
-  }))
-  const surfaces = createSurfaces(gl)
-  meshes.shadow = upload(gl, flat(2.96, 2.12, Material.shadow))
-  meshes.bootShadow = upload(gl, flat(.39, .7, Material.shadow))
-  meshes.boardWriting = upload(gl, panel(0, 1.30, .044, 1.58, .95, TextLayer.board))
-  meshes.dial = upload(gl, panel(.11, .217, .118, .227, .046, Material.lit, 0xffbb43))
-  meshes.pilot = upload(gl, panel(.222, 1.69, .392, .046, .017, Material.lit, 0xa6ff68))
-  meshes.alarm = upload(gl, panel(0, .235, .084, .05, .015, Material.lit, 0xff4321))
-  meshes.call = upload(gl, panel(0, .822, .288, .029, .029, Material.lit, 0xffdf79))
-  meshes.callGlow = upload(gl, panel(0, 0, 0, .64, .64, Material.glow, 0xff7822))
-  meshes.aura = upload(gl, panel(0, 1.52, 0, 1.9, 1.6, Material.glow, 0x79481d))
-  for (let i = 0; i < 16; i++) meshes['name' + i] = upload(gl, panel(0, 0, 0, 1.1, .22, TextLayer.names + i))
-  for (const [i, emote] of emotes.entries())
-    meshes['emote-' + emote.kind] = upload(gl, panel(0, 0, 0, 1.52, .57, TextLayer.emotes + i))
-  await load
+  }
+  function release() {
+    if (released) return
+    released = true
+    models.length = 0
+    if (gl.isContextLost()) return
+    for (const mesh of Object.values(meshes)) mesh.dispose()
+    surfaces?.dispose()
+    shader.dispose()
+  }
+  // Release in-flight allocations synchronously, before another game can
+  // bind its own program on this canvas.
+  signal?.addEventListener('abort', release, { once: true })
+  try {
+    surfaces = createSurfaces(gl, compact)
+    checkMemory()
+    meshes.shadow = upload(gl, flat(2.96, 2.12, Material.shadow))
+    meshes.bootShadow = upload(gl, flat(.39, .7, Material.shadow))
+    meshes.boardWriting = upload(gl, panel(0, 1.30, .044, 1.58, .95, TextLayer.board))
+    meshes.dial = upload(gl, panel(.11, .217, .118, .227, .046, Material.lit, 0xffbb43))
+    meshes.pilot = upload(gl, panel(.222, 1.69, .392, .046, .017, Material.lit, 0xa6ff68))
+    meshes.alarm = upload(gl, panel(0, .235, .084, .05, .015, Material.lit, 0xff4321))
+    meshes.call = upload(gl, panel(0, .822, .288, .029, .029, Material.lit, 0xffdf79))
+    meshes.callGlow = upload(gl, panel(0, 0, 0, .64, .64, Material.glow, 0xff7822))
+    meshes.aura = upload(gl, panel(0, 1.52, 0, 1.9, 1.6, Material.glow, 0x79481d))
+    for (let i = 0; i < nameCount; i++) meshes['name' + i] = upload(gl, panel(0, 0, 0, 1.1, .22, TextLayer.names + i))
+    for (const [i, emote] of emotes.entries())
+      meshes['emote-' + emote.kind] = upload(gl, panel(0, 0, 0, 1.52, .57, TextLayer.emotes + i))
+    await Promise.all(Array.from({ length: compact ? 3 : 6 }, loadNext))
+    checkContext()
+    checkMemory()
+  } catch (error) {
+    release()
+    throw error
+  } finally {
+    signal?.removeEventListener('abort', release)
+  }
 
   gl.enable(gl.DEPTH_TEST)
   gl.depthFunc(gl.LEQUAL)
@@ -105,6 +144,7 @@ export async function createScene(canvas) {
     effects?.dispose()
     shell = upload(gl, built.mesh)
     effects = upload(gl, built.effects)
+    checkMemory()
     lights = built.lights
     fixtureCount = built.fixtureCount
     handles = built.handles
@@ -113,6 +153,7 @@ export async function createScene(canvas) {
   }
 
   function tryLockedDoor(room, id, at = performance.now() / 1000) {
+    if (gl.isContextLost()) return false
     // A relock and a blocked attempt can arrive before the next frame.
     syncRoom(room)
     const handle = handles.find(h => h.id === id)
@@ -176,7 +217,8 @@ export async function createScene(canvas) {
     if (gl.isContextLost()) return
     const width = canvas.clientWidth, height = canvas.clientHeight
     if (!width || !height) return
-    const dpi = Math.min(window.devicePixelRatio || 1, 1.65, Math.sqrt(2400000 / (width * height)))
+    const pixels = compact ? 760000 : 2400000
+    const dpi = Math.min(window.devicePixelRatio || 1, compact ? 1.25 : 1.65, Math.sqrt(pixels / (width * height)))
     const w = Math.round(width * dpi), h = Math.round(height * dpi)
     if (w !== canvas.width || h !== canvas.height) {
       canvas.width = w
@@ -341,14 +383,19 @@ export async function createScene(canvas) {
     }
     // Render a small live view of the same rig while the sender stays in first
     // person. It has a separate depth pass and never changes world coordinates.
-    if (camera.preview && camera.emote) {
+    if (!compact && camera.preview && camera.emote) {
       const rect = camera.preview.getBoundingClientRect()
       if (!rect.width || !rect.height) return
       const body = playerPose(camera, timeSeconds, null, sockets, now)
       body.x = body.z = 0
       body.yaw = body.gesture.kind === 'point' ? 1.06 : .38
-      gl.viewport(rect.left * dpi, h - rect.bottom * dpi, rect.width * dpi, rect.height * dpi)
+      const x = Math.round(rect.left * dpi), y = h - Math.round(rect.bottom * dpi)
+      const pw = Math.round(rect.width * dpi), ph = Math.round(rect.height * dpi)
+      gl.viewport(x, y, pw, ph)
+      gl.enable(gl.SCISSOR_TEST)
+      gl.scissor(x, y, pw, ph)
       gl.clear(gl.DEPTH_BUFFER_BIT)
+      gl.disable(gl.SCISSOR_TEST)
       gl.uniform2f(u.warning, 0, 0)
       gl.uniform3f(u.eye, 0, 1.1, 3.3)
       gl.uniformMatrix3fv(u.view, false, [1, 0, 0, 0, 1, 0, 0, 0, -1])
@@ -368,9 +415,7 @@ export async function createScene(canvas) {
       shell?.dispose()
       effects?.dispose()
       paint?.dispose()
-      for (const mesh of Object.values(meshes)) mesh.dispose()
-      surfaces.dispose()
-      shader.dispose()
+      release()
     },
   }
 }

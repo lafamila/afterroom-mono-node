@@ -1,3 +1,4 @@
+import { allocated } from './resources.mjs'
 import { TextLayer } from './surfaces.mjs'
 import { playerMaterial, zones } from './player.mjs'
 import { waist } from './gestures.mjs'
@@ -257,36 +258,51 @@ void main() {
 }`
 
 export function program(gl) {
-  const result = gl.createProgram()
-  for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
-    const shader = gl.createShader(type)
-    gl.shaderSource(shader, source)
-    gl.compileShader(shader)
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-      throw new Error('WebGL shader: ' + gl.getShaderInfoLog(shader))
+  const result = allocated(gl.createProgram())
+  try {
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+      const shader = allocated(gl.createShader(type))
+      try {
+        gl.shaderSource(shader, source)
+        gl.compileShader(shader)
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+          throw new Error('WebGL shader: ' + gl.getShaderInfoLog(shader))
+        gl.attachShader(result, shader)
+      } finally {
+        gl.deleteShader(shader)
+      }
     }
-    gl.attachShader(result, shader)
-    gl.deleteShader(shader)
+    gl.linkProgram(result)
+    if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result))
+    gl.useProgram(result)
+  } catch (error) {
+    gl.deleteProgram(result)
+    throw error
   }
-  gl.linkProgram(result)
-  if (!gl.getProgramParameter(result, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(result))
-  gl.useProgram(result)
   const locations = {}
   for (const key of ['eye', 'view', 'lens', 'pose', 'roll', 'warning', 'state', 'joints', 'gait', 'torso', 'head', 'leftArm', 'rightArm', 'attached', 'dyes', 'count', 'lamps', 'hues', 'time', 'tiles', 'textAtlas', 'resolution']) {
     locations[key] = gl.getUniformLocation(result, key)
   }
   gl.uniform1i(locations.tiles, 0)
   gl.uniform1i(locations.textAtlas, 1)
-  return { locations, dispose() { gl.deleteProgram(result) } }
+  return { locations, dispose() { gl.useProgram(null); gl.deleteProgram(result) } }
 }
 
 export function upload(gl, mesh) {
-  const vao = gl.createVertexArray()
-  const vertices = gl.createBuffer(), indices = gl.createBuffer()
+  const vao = allocated(gl.createVertexArray())
+  let vertices, indices
+  try {
+    vertices = allocated(gl.createBuffer())
+    indices = allocated(gl.createBuffer())
+  } catch (error) {
+    if (vertices) gl.deleteBuffer(vertices)
+    gl.deleteVertexArray(vao)
+    throw error
+  }
   const count = mesh.indices.length
   gl.bindVertexArray(vao)
   gl.bindBuffer(gl.ARRAY_BUFFER, vertices)
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mesh.vertices), gl.STATIC_DRAW)
+  gl.bufferData(gl.ARRAY_BUFFER, mesh.vertices instanceof Float32Array ? mesh.vertices : new Float32Array(mesh.vertices), gl.STATIC_DRAW)
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices)
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.indices), gl.STATIC_DRAW)
   for (let i = 0; i < 4; i++) {

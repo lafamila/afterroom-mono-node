@@ -994,3 +994,17 @@ kbd:last-of-type {
   color: #8ceacf;
   white-space: nowrap;
 }
+
+#graphics-status {
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 16px;
+  background: #110e08e6;
+}
+#graphics-status p {
+  font-weight: 650;
+  text-align: center;
+}

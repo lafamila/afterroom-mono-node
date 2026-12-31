@@ -1,9 +1,12 @@
+import { allocated } from './resources.mjs'
 import { emotes } from '../emotes.mjs'
 
 // All repeatable materials are made locally. Multiplying a neutral base by the
 // room palette lets a seed change temperature without duplicating texture sets.
 export const Tiles = { paper: 0, carpet: 1, ceiling: 2, wood: 3, metal: 4, glass: 5, stripe: 6, vinyl: 7 }
-export const TextLayer = { board: 10, names: 11, emotes: 27 }
+// Six explorers including the local player. Only remote names need a texture.
+export const nameCount = 5
+export const TextLayer = { board: 10, names: 11, emotes: 11 + nameCount }
 
 export function randomFrom(seed) {
   let x = (seed | 0) || 109
@@ -162,32 +165,47 @@ function tile(ctx, type) {
 function sheet(size) {
   const element = document.createElement('canvas')
   element.width = element.height = size
-  return element.getContext('2d', { willReadFrequently: true })
+  return allocated(element.getContext('2d', { willReadFrequently: true }))
 }
 
-export function createSurfaces(gl) {
+export function createSurfaces(gl, compact = false) {
+  const tiles = allocated(gl.createTexture())
+  let textAtlas
+  try {
+    textAtlas = allocated(gl.createTexture())
+    return paintSurfaces(gl, compact, tiles, textAtlas)
+  } catch (error) {
+    gl.deleteTexture(tiles)
+    if (textAtlas) gl.deleteTexture(textAtlas)
+    throw error
+  }
+}
+
+function paintSurfaces(gl, compact, tiles, textAtlas) {
   const target = gl.TEXTURE_2D_ARRAY
-  function array(unit, size, count) {
-    const texture = gl.createTexture()
+  function array(texture, unit, size, count) {
     gl.activeTexture(gl.TEXTURE0 + unit)
     gl.bindTexture(target, texture)
     gl.texStorage3D(target, 1 + Math.log2(size), gl.RGBA8, size, size, count)
     gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
     gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    return texture
   }
   function put(ctx, index) {
     const n = ctx.canvas.width
     gl.texSubImage3D(target, 0, 0, 0, index, n, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, ctx.canvas)
   }
-  const tiles = array(0, 512, Object.keys(Tiles).length)
-  const material = sheet(512)
+  const tileSize = compact ? 256 : 512
+  array(tiles, 0, tileSize, Object.keys(Tiles).length)
+  const material = sheet(tileSize)
+  material.scale(tileSize / 512, tileSize / 512)
   for (const index of Object.values(Tiles)) {
     tile(material, index)
     put(material, index)
   }
   gl.generateMipmap(target)
-  const textAtlas = array(1, 256, TextLayer.emotes - TextLayer.board + emotes.length)
+  // Free the temporary canvas backing store, especially on mobile WebKit.
+  material.canvas.width = material.canvas.height = 1
+  array(textAtlas, 1, 256, TextLayer.emotes - TextLayer.board + emotes.length)
   gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
   gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
   const print = sheet(256)
@@ -258,7 +276,7 @@ export function createSurfaces(gl) {
       })
     },
     name(index, name) {
-      if (index >= 16) return
+      if (index >= nameCount) return
       update(TextLayer.names + index, name, () => {
         print.fillStyle = '#15211cdc'
         print.fillRect(0, 0, 256, 256)
@@ -278,6 +296,7 @@ export function createSurfaces(gl) {
       dirty = false
     },
     dispose() {
+      print.canvas.width = print.canvas.height = 1
       gl.deleteTexture(tiles)
       gl.deleteTexture(textAtlas)
     },

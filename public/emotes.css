@@ -136,6 +136,9 @@ dialog:has(#emote-picker) #close:hover {
   background: var(--signal);
 }
 @media (pointer: coarse), (max-width: 760px) {
+  dialog:has(#emote-picker)::backdrop {
+    backdrop-filter: none;
+  }
   #touchEmote {
     pointer-events: auto;
     position: absolute;
@@ -184,4 +187,9 @@ dialog:has(#emote-picker) #close:hover {
   #my-emote { top: 69px; }
   #emote-preview { width: 16dvh; }
   #emote-picker kbd { display: none; }
+}
+
+/* Keep the signal and its countdown on mobile without a second 3D draw. */
+#view[data-graphics=compact] ~ #my-emote #emote-preview {
+  display: none;
 }
