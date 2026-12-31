@@ -1,10 +1,11 @@
 import { distance, fits, kinds, reachable, smallItems, sprayCapacity } from '../public/rules.mjs'
+import { passage } from './world.mjs'
 
 // A directed edge need not have a reciprocal edge. Use the matching return
 // doorway when possible, otherwise use a stable visible threshold.
-export function arrivalPose(world, from, exit, room, objects, nearby) {
+export function arrivalPose(world, from, exit, room, objects, nearby, past) {
   const exits = world.links[room.id]
-  const back = room.doors.find((d) => exits[Number(d.id.split('-')[1])].to === from)
+  const back = room.doors.find(d => passage(world, exits[Number(d.id.split('-')[1])], past).room === from)
   const door = back ?? room.doors[exit % room.doors.length]
   const s = Math.sin(door.yaw),
     c = Math.cos(door.yaw)

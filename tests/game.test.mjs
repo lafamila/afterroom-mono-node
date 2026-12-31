@@ -277,7 +277,8 @@ test('door effects follow the individual object, with switchable objects requiri
     enter(g,b,0)
     const edge=g.world.links[0][effect==='redirect'?1:0]
     assert.equal(a.room,edge.to)
-    assert.equal(a.past,effect==='shift'?!edge.past:edge.past)
+    const normal=edge.past??false
+    assert.equal(a.past,effect==='shift'?!normal:normal)
     assert.equal(b.room,g.world.links[0][0].to)
     assert.equal(g.effect(a),effect)
   }
@@ -442,6 +443,10 @@ test('carrying something into the past cannot create a duplicate copy and a futu
   enter(g,a,g.world.links[0].findIndex(e=>e.past))
   assert.ok(a.past)
   follow(g,a)
+  assert.ok(a.past)
+  follow(g,a)
+  assert.ok(a.past)
+  enter(g,a,g.world.links[a.room].findIndex(e=>e.past===false))
   assert.ok(!a.past)
   Object.assign(a,{x:0,z:1.6,yaw:0})
   g.act(a.id,{type:'drop'},now)

@@ -91,10 +91,33 @@ test('same-room arrivals in separate eras both use visible doors and stay mutual
 function enterGoal(g, p, now = start) {
   const { route, rooms, links } = g.world
   p.room = route.at(-2)
+  p.past = g.world.goalPast
   const i = links[p.room].findIndex(e => e.to === route.at(-1))
   use(g, p, rooms[p.room].doors[i], 'door', now)
   assert.ok(rooms[p.room].goal)
 }
+
+test('the exit phone, count and answer require every explorer in the one valid goal era', () => {
+  for (const seed of ['alpha', 'signals']) {
+    const g = session(2, { seed }), [a, b] = g.players
+    const { goalPast, route } = g.world
+    const goal = route.at(-1)
+    Object.assign(a, { room: goal, past: goalPast, x: 0, z: 0 })
+    Object.assign(b, { room: goal, past: !goalPast, x: 0, z: 0 })
+    assert.equal(g.view(a.id, start).reached, 1)
+    assert.equal(g.view(b.id, start).room.goal, false)
+    assert.ok(!g.objects(b).some(o => o.kind === 'phone'))
+    const receiver = phone(g, a)
+    assert.equal(receiver.ringing, false)
+    for (const p of [a, b])
+      assert.throws(() => g.act(p.id, { type: 'answer', id: receiver.id }, start), { status: 400 })
+    b.past = goalPast
+    assert.equal(phone(g, a).ringing, true)
+    assert.equal(g.view(a.id, start).reached, 2)
+    use(g, b, receiver, 'answer')
+    assert.equal(g.result, 'win')
+  }
+})
 
 test('the goal call waits for everyone, stops on exit, and can be answered by a teammate on return', () => {
   const g = session(2), [a, b] = g.players

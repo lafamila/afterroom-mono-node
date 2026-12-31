@@ -16,6 +16,15 @@ export function packedEffect(seed,kind,slot) {
   return ['shift','redirect','relay',null][draw(kinds[kind].switchable?3:4)]
 }
 
+// An unmarked edge keeps the traveller's era. In the wrong era the last
+// threshold loops to the entrance, where a route to either era is available.
+export function passage(world, edge, past, shift = false) {
+  const room = past ? edge.fromPast ?? edge.to : edge.to
+  const next = edge.past ?? past
+  if (world.rooms[room].goal) return { room: next === world.goalPast ? room : 0, past: next }
+  return { room, past: shift ? !next : next }
+}
+
 function shuffle(values, random) {
   for (let i=values.length-1;i>0;i--) {
     const j=random(i+1)
@@ -119,9 +128,9 @@ export function tutorialWorld(seed=Math.random()) {
   )
   // Both paths visit the same physical room 2. Its sole exit changes with the era.
   const links=[
-    [{to:1,past:false},{to:2,past:true},{to:3,past:false}],
+    [{to:1,past:false},{to:2,past:true},{to:3}],
     [{to:0,past:false}],
-    [{to:0,fromPast:3,past:false}],
+    [{to:0,fromPast:3}],
     [{to:2,past:false}]
   ]
   const origins=[
@@ -147,13 +156,18 @@ export function tutorialWorld(seed=Math.random()) {
   const gates=new Map([[0,switches.map((item,i)=>({
     type:'use',door:rooms[0].doors[i+1].id,item:item.id,state:'on',openWhen:!item.on,hidden:i===1
   }))]])
-  return stockDrawers({rooms,origins,links,route:[0,1],effects:new Map(),gates,interference:new Set()},seed,true)
+  return stockDrawers({rooms,origins,links,goalPast:false,route:[0,1],effects:new Map(),gates,interference:new Set()},seed,true)
 }
 
 export function generate(seed,count) {
   const random=randomSource(seed)
   // Keep new lamp rolls out of the stream that places furniture and links rooms.
   const lampPower=randomSource('lamp-power/'+seed)
+  const eras=randomSource('goal-era/'+seed)
+  const goalPast=!!eras(2)
+  // The main path first returns to the present. A past goal gets a seeded
+  // crossing followed by at least two ordinary doors, including the final one.
+  const crossing=goalPast ? (count===5 ? 1 : 2+eras(count-5)) : -1
   const route=[0,...shuffle(Array.from({length:count-2},(_,i)=>i+1),random),count-1]
   const links=[], rooms=[], origins=[]
   for (const [index,id] of route.entries()) {
@@ -171,12 +185,17 @@ export function generate(seed,count) {
       continue
     }
     origins.push(...furnish(room,random,lampPower))
-    // A spanning route keeps every seed solvable. Side links can lead to an earlier
-    // room or to a different era of a later room, independently of its return door.
-    const edges=[{to:route[index+1],past:false}]
+    const forward={to:route[index+1]}
+    if (!index || index===crossing) forward.past=index===crossing
+    const edges=[forward]
     if (!index) edges.push({to:route[2],past:true})
     const candidates=shuffle(route.slice(0,-1).filter(n=>n!==id&&!edges.some(e=>e.to===n)),random)
-    while(edges.length<doors.length) edges.push({to:candidates.pop()??0,past:!!random(3)})
+    while(edges.length<doors.length) {
+      const branch={to:candidates.pop()??0}
+      const transition=random(5)
+      if (transition<2) branch.past=transition===1
+      edges.push(branch)
+    }
     links[id]=shuffle(edges,random)
   }
   // Keep anomalies independent of the random stream for geometry and door links.
@@ -218,5 +237,5 @@ export function generate(seed,count) {
   const handset=prop(room,'mobile',-1.04,1.02+mobile(26)/100,Math.PI/2)
   origins.push(handset)
   effects.set(handset.id,['shift','redirect','relay',null][mobile(4)])
-  return stockDrawers({rooms,links,origins,route,effects,interference,gates},seed)
+  return stockDrawers({rooms,links,origins,route,goalPast,effects,interference,gates},seed)
 }

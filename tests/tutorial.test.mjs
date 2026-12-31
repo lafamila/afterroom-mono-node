@@ -148,6 +148,7 @@ test('both loops return to the start with no era or route hints, even while carr
         assert.equal(p.room, 2)
         assert.equal(p.past, true)
         backThrough(3)
+        assert.equal(p.past, true)
       }
       assert.equal(p.room, 3)
       backThrough(2)
@@ -164,6 +165,32 @@ test('both loops return to the start with no era or route hints, even while carr
     assert.deepEqual(g.loot, [])
     assert.equal(g.coins, 0)
   }
+})
+
+test('a trip through two past rooms cannot refill a can already spent in the present', () => {
+  const { p, item, use, act, toggle, enter, backThrough } = tutorial()
+  toggle('fridge')
+  toggle('lamp')
+  enter('0-2')
+  backThrough(2)
+  use(item('spray'), 'pickup')
+  const id = p.held.id
+  Object.assign(p, { x: 0, z: 1.22, yaw: 0 })
+  const points = Array.from({ length: 32 }, (_, i) => [i % 2 ? .51 : .49, .5])
+  for (let i = 0; i < 3 && p.held.remaining; i++) act('spray', id, { room: 2, wall: FLOOR, points })
+  assert.equal(p.held.remaining, 0)
+  act('drop')
+  enter('2-0')
+  enter('0-1')
+  use(item('spray'), 'pickup')
+  assert.equal(p.held.id, id)
+  assert.equal(p.held.remaining, 12)
+  enter('2-0')
+  assert.equal(p.past, true)
+  assert.equal(p.held.remaining, 12)
+  backThrough(2)
+  assert.equal(p.past, false)
+  assert.equal(p.held.remaining, 0)
 })
 
 test('past light, chair, paint and a stored note survive the loop, but present changes do not flow backward', () => {

@@ -118,7 +118,7 @@ test('a win or deadline ends every gesture immediately', () => {
     const goal = g.world.rooms.find((r) => r.goal)
     const now = g.deadline - 1
     for (const p of g.players) {
-      Object.assign(p, { room: goal.id, x: 0, z: 0 })
+      Object.assign(p, { room: goal.id, past: g.world.goalPast, x: 0, z: 0 })
       g.act(p.id, point, now)
     }
     if (result === 'win') g.act('a', { type: 'answer', id: goal.id + '-phone' }, now)

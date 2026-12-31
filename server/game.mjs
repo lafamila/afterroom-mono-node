@@ -1,4 +1,4 @@
-import { generate, packedEffect, tutorialWorld } from './world.mjs'
+import { generate, packedEffect, passage, tutorialWorld } from './world.mjs'
 import { canWrite, distance, doorRattleSeconds, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
 import { emoteDuration, emotes } from '../public/emotes.mjs'
 import { meterPaint } from '../public/paint-budget.mjs'
@@ -53,6 +53,8 @@ export class Game {
       room:0,past:false,jumps:0,held:null,emote:null,stillSince:now,lastMove:now,budget:.2,chat:[],events:[]
     }))
     this.layers=[structuredClone(this.origins),structuredClone(this.origins)]
+    const other=this.world.goalPast ? 0 : 1
+    this.layers[other]=this.layers[other].filter(o=>o.kind!=='phone')
     this.opened=[new Set(),new Set()]
     this.paint=[new Map(),new Map()]
     this.serial=0
@@ -63,8 +65,12 @@ export class Game {
     return this.layers[+p.past].filter(o=>o.room===p.room&&!o.owner&&!o.container)
   }
 
+  atGoal(p) {
+    return this.world.rooms[p.room].goal && p.past===this.world.goalPast
+  }
+
   ringing() {
-    return !this.result && this.players.length>0 && this.players.every(p=>this.world.rooms[p.room].goal)
+    return !this.result && this.players.length>0 && this.players.every(p=>this.atGoal(p))
   }
 
   finish(result,now) {
@@ -169,10 +175,7 @@ export class Game {
     if(effect==='redirect') {
       do { exit=(exit+1)%edges.length } while(this.closedGate(p,g=>g.door===room.doors[exit].id))
     }
-    const edge=edges[exit]
-    const dest=this.world.rooms[p.past ? edge.fromPast??edge.to : edge.to]
-    const past=!dest.goal&&!room.goal&&(effect==='shift' ? !edge.past : edge.past)
-    return {room:dest.id,past,exit}
+    return {...passage(this.world,edges[exit],p.past,!room.goal&&effect==='shift'),exit}
   }
 
   // Held objects follow their actual carrier. Stored objects follow the drawer,
@@ -227,7 +230,7 @@ export class Game {
     const arrival={room:dest.id,past}
     const nearby=this.players.filter(v=>v!==p&&v.room===dest.id&&v.past===past)
     const objects=this.objects(arrival)
-    const position=arrivalPose(this.world,p.room,exit,this.visibleRoom(arrival),objects,nearby)
+    const position=arrivalPose(this.world,p.room,exit,this.visibleRoom(arrival),objects,nearby,past)
     Object.assign(p,position,arrival,{emote:null,stillSince:now,events:[]})
     if (p.held) {
       const layer=this.layers[+past]
@@ -238,7 +241,9 @@ export class Game {
       p.held=carried
       if(past) {
         const current=this.layers[0].find(o=>o.id===carried.id)
-        if(current) Object.assign(current,carried)
+        // The pickup already propagated ownership. Travel only moves the item,
+        // so a later depletion, inscription or power state must survive.
+        if(current) current.room=dest.id
         else this.layers[0].push({...carried})
       }
     }
@@ -348,7 +353,7 @@ export class Game {
     requireRule(item&&(held||reachable(room,p,item)),'물건에 가까이 다가가세요.')
     const kind=kinds[item.kind]
     if(a.type==='answer'&&item.kind==='phone') {
-      requireRule(room.goal&&this.ringing(),'지금은 신호가 없습니다.')
+      requireRule(this.atGoal(p)&&this.ringing(),'지금은 신호가 없습니다.')
       const loot=this.tutorial?[]:recoveredItems(this.players)
       if(!this.tutorial) this.ops.finish?.(this.players.map(({id,name})=>({id,name})),this.coins,loot,now)
       this.loot=loot
@@ -420,7 +425,7 @@ export class Game {
       if(!gate) return [d]
       return gate.hidden?[]:[{...d,locked:true}]
     })
-    return {...room,doors}
+    return {...room,goal:this.atGoal(p),doors}
   }
 
   spray(p,{room,wall,points,id},now) {
@@ -474,7 +479,6 @@ export class Game {
   view(id,now) {
     this.check(now)
     const me=this.players.find(p=>p.id===id)
-    const {rooms}=this.world
     const mural=this.paint[+me.past].get(me.room)
     const room=this.visibleRoom(me)
     const ringing=room.goal&&this.ringing()
@@ -482,8 +486,8 @@ export class Game {
     me.events=me.events.filter(m=>m.until>now)
     return {
       tutorial:this.tutorial,coins:this.coins,started:this.started,deadline:this.deadline,result:this.result,ended:this.ended,
-      reached:this.players.filter(p=>rooms[p.room].goal).length,
-      room:{...room,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{...visiblePose(me),bag:me.bag,jumps:me.jumps},
+      reached:this.players.filter(p=>this.atGoal(p)).length,
+      room:{...room,propSet:+me.past,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{...visiblePose(me),bag:me.bag,jumps:me.jumps},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
         .map(p=>({id:p.id,name:p.name,...visiblePose(p)})),
       objects:this.objects(me).map(o=>displayObject(o,this.layers[+me.past],ringing)),chat:me.chat,events:me.events
