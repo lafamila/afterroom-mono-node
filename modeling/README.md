@@ -60,3 +60,17 @@ node --test modeling/models.test.mjs
 ../.dev/puff-rush/mcp-env/bin/python -B modeling/mcp_point_hand.py
 node --test modeling/models.test.mjs tests/gesture-render.test.mjs
 ```
+
+## 과거형 소품
+
+[Afterroom-past.blend](Afterroom-past.blend)와 [웹 메시 14종](../public/models/past/)은 별도 세트다. [past.py](past.py)는 기존 [geometry.py](geometry.py)의 메시 조립·내보내기를 재사용한다. 청록 법랑과 황동을 쓴 스탠드와 냉장고, 호두나무 서랍장, 등살이 있는 의자, 사각 분필, 양각 표지 수첩 등 기존 소품과 형태가 다른 모델을 같은 좌표계로 만든다.
+
+아래 명령은 위와 동일한 Blender MCP 환경에서 과거형 원본과 웹 메시만 교체한다. 직접 편집한 원본이 있다면 먼저 별도 보관한다.
+
+```sh
+../.dev/puff-rush/mcp-env/bin/python -B modeling/mcp_past.py
+node --test tests/period-models.test.mjs
+```
+
+- `--stage <폴더>`를 지정하면 새 메시와 원본을 지정 폴더에서 먼저 검토할 수 있다. `--compare <폴더>`를 추가하면 전체 스튜디오, 가구, 소형 소품, 위에서 본 소품의 비교 렌더를 저장한다. 비교 시트는 위가 현재형, 아래가 과거형이다.
+- `cabinetOpen`과 `sprayEmpty`도 과거형을 갖는다. 칠판, 전화기 수화기 경계와 표시등, 열린 서랍의 바닥, 휴대폰 액정 색, 물건을 쥐는 점은 현재형과 같은 게임 좌표를 사용한다.
