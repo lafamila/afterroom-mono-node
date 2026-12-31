@@ -6,9 +6,10 @@ import { buildPaint, buildRoom, Material, Mesh, rgb, roomGeometryKey } from './g
 import { lightCapacity, program, upload } from './graphics/program.mjs'
 import { carriedPose, dyePalette, grips, markPlayer, pivots, playerPose } from './graphics/player.mjs'
 
-async function loadModel(name, signal) {
-  const response = await fetch('/models/' + name + '.json', { signal })
-  if (!response.ok) throw new Error('모델을 불러오지 못했습니다. ' + name)
+async function loadModel(asset, signal) {
+  const response = await fetch('/models/' + asset + '.json', { signal })
+  if (!response.ok) throw new Error('모델을 불러오지 못했습니다. ' + asset)
+  const name = asset.split('/').at(-1)
   const model = await response.json()
   const { positions, normals, colors, indices, handsetFirst, sockets, restArmFirst } = model
   const vertices = new Float32Array(positions.length * 4)
@@ -70,7 +71,8 @@ export async function createScene(canvas, { compact = false, signal = undefined 
   const u = shader.locations
   const meshes = {}
   const arms = new Set(Object.values(grips).map(grip => grip.mesh))
-  const models = [...Object.keys(kinds), 'player', ...arms, 'pointHand', 'cabinetOpen', 'sprayEmpty', 'lever', 'pushBar']
+  const props = [...Object.keys(kinds), 'cabinetOpen', 'sprayEmpty']
+  const models = [...props, ...props.map(name => 'past/' + name), 'player', ...arms, 'pointHand', 'lever', 'pushBar']
   let restArmFirst, leftStart, rightCount, sockets
   const originalColors = dyePalette()
   // Bound JSON parsing and buffer uploads on memory-constrained devices.
@@ -167,20 +169,20 @@ export async function createScene(canvas, { compact = false, signal = undefined 
     gl.uniform3f(u.state, size, carryMode, +on)
   }
 
-  function object(model) {
+  function object(model, series) {
     if (model.kind === 'cabinet' && model.open) {
-      meshes.cabinetOpen.draw()
+      meshes[series + 'cabinetOpen'].draw()
       if (model.content) {
         const note = model.content.kind === 'notebook'
         const x = model.x + .475 * Math.sin(model.yaw)
         const z = model.z + .475 * Math.cos(model.yaw)
         pose(x, note ? 1.255 : 1.078, z, model.yaw, drawerSizes[model.content.kind], note ? -1 : 0)
-        object(model.content)
+        object(model.content, series)
       }
       return
     }
     const spent = model.kind === 'spray' && model.remaining === 0
-    meshes[spent ? 'sprayEmpty' : model.kind].draw()
+    meshes[series + (spent ? 'sprayEmpty' : model.kind)].draw()
     if (model.on) {
       if (model.kind === 'radio') meshes.dial.draw()
       if (model.kind === 'fridge') meshes.pilot.draw()
@@ -189,7 +191,7 @@ export async function createScene(canvas, { compact = false, signal = undefined 
     if (model.kind === 'board' && model.text) meshes.boardWriting.draw()
   }
 
-  function explorer(p, body) {
+  function explorer(p, body, series) {
     const { grip, gesture } = body
     gl.uniform2fv(u.gait, body.angles)
     gl.uniformMatrix3fv(u.torso, false, gesture.torso)
@@ -208,13 +210,15 @@ export async function createScene(canvas, { compact = false, signal = undefined 
       const [x, y, z, angle, size] = carriedPose(body, grip)
       pose(x, y, z, angle, size)
       gl.uniform1i(u.attached, 1)
-      object(p.held)
+      object(p.held, series)
       gl.uniform1i(u.attached, 0)
     }
   }
 
   function draw(room, camera, objects, players, timeSeconds = performance.now() / 1000, now = Date.now()) {
     if (gl.isContextLost()) return
+    // One prop set for the whole frame, including hands and drawer contents.
+    const series = room.propSet === 1 ? 'past/' : ''
     const width = canvas.clientWidth, height = canvas.clientHeight
     if (!width || !height) return
     const pixels = compact ? 760000 : 2400000
@@ -336,14 +340,14 @@ export async function createScene(canvas, { compact = false, signal = undefined 
     for (const o of objects) {
       const ringing = o.kind === 'phone' && o.ringing
       pose(o.x, 0, o.z, o.yaw, 1, 0, ringing || (o.on && o.kind === 'lamp'))
-      object(o)
+      object(o, series)
       if (ringing && pulse > .165) meshes.call.draw()
     }
     for (const i of visible) {
       const p = players[i]
       const body = motion.get(p.id)
       if (Math.hypot(camera.x - body.x, camera.z - body.z) < .36) continue
-      explorer(p, body)
+      explorer(p, body, series)
       const { kind, amount } = body.gesture
       const forward = (body.x - camera.x) * s - (body.z - camera.z) * c
       const size = Math.min(1, Math.max(.32, forward * 258 / (height * lens)))
@@ -379,7 +383,7 @@ export async function createScene(canvas, { compact = false, signal = undefined 
       const x = portrait ? .47 : .58
       const y = portrait ? (note ? -.66 : -.76) : note ? -.748 : camera.held.kind === 'spray' ? -1.055 : -.9
       pose(x * w / h / lens, y / lens + bob, -1, -.3, carrySizes[camera.held.kind], note ? 2 : 1)
-      object(camera.held)
+      object(camera.held, series)
     }
     // Render a small live view of the same rig while the sender stays in first
     // person. It has a separate depth pass and never changes world coordinates.
@@ -403,7 +407,7 @@ export async function createScene(canvas, { compact = false, signal = undefined 
       gl.uniform1i(u.count, 2)
       gl.uniform4fv(u.lamps, [1.6, 2.8, 2.2, 3.6, -1.3, 2.2, .4, 1.6])
       gl.uniform3fv(u.hues, [1, .94, .84, .8, .9, 1])
-      explorer(camera, body)
+      explorer(camera, body, series)
       gl.viewport(0, 0, w, h)
     }
   }
