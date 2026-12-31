@@ -90,7 +90,8 @@ test('only server-projected clock alarms play, including carried clocks and sour
   assert.deepEqual(calls.slice(2), ['stop alarm', 'stop doorAlarm'])
   mix([door])
   sound.setMuted(true)
-  assert.deepEqual(calls.slice(4), ['doorAlarm', 'stop doorAlarm'])
+  assert.deepEqual(calls.slice(4).filter(call => /alarm/i.test(call)), ['doorAlarm', 'stop doorAlarm'])
+  assert.equal(sound.beds, null)
 })
 
 // Uses an existing local Playwright installation. No browser dependency in production.

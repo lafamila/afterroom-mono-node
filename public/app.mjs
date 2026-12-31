@@ -41,14 +41,22 @@ function sound(toggle = false) {
     muted = !muted
     localStorage.setItem('mute', String(muted))
   }
-  audio.setMuted(muted)
+  const resumed = audio.setMuted(muted)
+  if (toggle && !muted) void resumed?.then(ready => {
+    if (ready) audio.play('toggleOn')
+  })
   $('sound').innerHTML = icon(muted ? 'mute' : 'sound')
   $('sound').setAttribute('aria-label', muted ? '소리 켜기' : '소리 끄기')
   return muted ? '소리 켜기' : '소리 끄기'
 }
 sound()
-for (const event of ['pointerdown', 'keydown'])
-  window.addEventListener(event, () => audio.unlock(), { once: true })
+// On touch screens activation starts on release. Retry on real input after
+// a blocked first gesture, an OS interruption, or a return from another app.
+for (const event of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown'])
+  window.addEventListener(event, e => void audio.unlock(e), { capture: true, passive: true })
+document.addEventListener('visibilitychange', () => audio.setHidden(document.hidden))
+window.addEventListener('pagehide', () => audio.setHidden(true))
+window.addEventListener('pageshow', () => audio.setHidden(document.hidden))
 $('sound').onclick = () => sound(true)
 $('create').innerHTML = icon('plus') + '대기실 만들기' + icon('arrow')
 $('join').innerHTML = icon('door') + '코드로 참가' + icon('arrow')

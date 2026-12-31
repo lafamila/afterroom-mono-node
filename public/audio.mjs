@@ -63,26 +63,72 @@ function position(source, camera) {
 
 export class Foley {
   muted = false
+  hidden = !!globalThis.document?.hidden
+  shots = new Set()
   foot = 1
   nextStep = 0
   nextMix = 0
 
-  unlock() {
-    const Context = globalThis.AudioContext || globalThis.webkitAudioContext
-    if (!Context) return
+  // iOS WebKit may route Web Audio through the muted ringer. Borrow the
+  // document's media category only when we own the change, never a call's.
+  playback(enabled) {
     try {
-      if (!this.ctx || this.ctx.state === 'closed') this.init(new Context())
-      if (['suspended', 'interrupted'].includes(this.ctx.state)) this.ctx.resume().catch(() => {})
+      if (!enabled) {
+        const prior = this.session
+        this.session = null
+        if (prior?.target.type === 'playback') prior.target.type = prior.type
+      } else if (!this.session) {
+        const nav = /** @type {Navigator & {audioSession?: {type: string}}} */ (globalThis.navigator)
+        const target = nav?.audioSession
+        const type = target?.type
+        if (type === 'auto' || type === 'ambient') {
+          target.type = 'playback'
+          this.session = { target, type }
+        }
+      }
     } catch {
-      // Browsers can deny audio even on a gesture. Keep gameplay available.
-      this.dispose()
+      // Audio Session is optional; keep ordinary Web Audio on unsupported hosts.
     }
+  }
+
+  // Touch activation is granted on release. A previous resume promise may
+  // remain pending until that moment, so each real gesture gets its own try.
+  async unlock(event) {
+    if (this.muted || this.hidden || (event && !event.isTrusted)) return false
+    if (event?.type === 'pointerdown' && event.pointerType !== 'mouse') return false
+    const Context = globalThis.AudioContext || globalThis.webkitAudioContext
+    const needsContext = !this.ctx || this.ctx.state === 'closed'
+    if (needsContext && !Context) return false
+    this.playback(true)
+    if (needsContext) {
+      try {
+        this.init(new Context())
+      } catch {
+        this.dispose()
+        return false
+      }
+    }
+    const ctx = this.ctx
+    if (ctx.state !== 'running') {
+      try {
+        await ctx.resume()
+      } catch {
+        if (this.ctx === ctx && ctx.state !== 'running') this.playback(false)
+        return false
+      }
+    }
+    return this.ctx === ctx && ctx.state === 'running' && !this.muted && !this.hidden
+  }
+
+  async suspend(ctx) {
+    // The master is already silent even when the browser refuses suspension.
+    try { await ctx.suspend() } catch {}
   }
 
   init(ctx) {
     this.ctx = ctx
     this.master = ctx.createGain()
-    this.master.gain.value = this.muted ? 0 : .78
+    this.master.gain.value = this.muted || this.hidden ? 0 : .78
     const limiter = ctx.createDynamicsCompressor()
     limiter.threshold.value = -14
     limiter.knee.value = 12
@@ -106,20 +152,66 @@ export class Foley {
     this.bell = this.bellBuffer = this.answered = null
     this.alarm = this.doorAlarm = this.alarmBuffer = null
     this.nextStep = this.nextMix = 0
+    let previous = ctx.state
+    ctx.onstatechange = () => {
+      if (this.ctx !== ctx) return
+      const wasRunning = previous === 'running'
+      previous = ctx.state
+      if (ctx.state === 'closed') this.dispose()
+      else if (ctx.state === 'running') {
+        if (this.hidden) void this.suspend(ctx)
+      } else if (wasRunning && !this.hidden && !this.muted) {
+        // Recover once from an OS interruption. A denied resume can be
+        // retried by the next gesture without a statechange/resume loop.
+        void this.unlock()
+      }
+    }
+  }
+
+  setHidden(hidden) {
+    if (this.hidden === !!hidden) return
+    this.hidden = !!hidden
+    this.syncOutput()
+    if (!this.ctx) return
+    if (this.hidden) void this.suspend(this.ctx)
+    else if (!this.muted) void this.unlock()
   }
 
   setMuted(muted) {
+    if (this.muted === !!muted) return
     this.muted = !!muted
-    if (muted) {
-      this.stopLoop('bell')
-      this.stopLoop('alarm')
-      this.stopLoop('doorAlarm')
+    this.syncOutput()
+    if (!this.muted) return this.unlock()
+  }
+
+  syncOutput() {
+    if (!this.ctx || this.ctx.state === 'closed') return
+    const now = this.ctx.currentTime
+    const gain = this.master.gain
+    gain.cancelScheduledValues?.(now)
+    if (!this.hidden && !this.muted) {
+      gain.setTargetAtTime(.78, now, .008)
+      return
     }
-    if (this.ctx) this.master.gain.setTargetAtTime(muted ? 0 : .78, this.ctx.currentTime, .008)
+    gain.value = 0
+    this.playback(false)
+    // Drop stale cues before pausing the clock. Only the next live room
+    // snapshot may restart alarms, the exit phone and environmental beds.
+    for (const name of ['bell', 'alarm', 'doorAlarm']) this.stopLoop(name)
+    for (const bed of Object.values(this.beds ?? {})) bed.source.stop(now)
+    this.beds = null
+    for (const source of this.shots) source.stop(now)
+    this.shots.clear()
+    this.nextMix = this.nextStep = 0
   }
 
   dispose() {
-    if (this.ctx && this.ctx.state !== 'closed') void this.ctx.close?.().catch(() => {})
+    this.playback(false)
+    if (this.ctx) {
+      this.ctx.onstatechange = null
+      if (this.ctx.state !== 'closed') void this.ctx.close?.()?.catch(() => {})
+    }
+    this.shots.clear()
     this.ctx = this.master = this.direct = this.bus = this.noise = this.beds = null
     this.bell = this.bellBuffer = this.answered = null
     this.alarm = this.doorAlarm = this.alarmBuffer = null
@@ -176,13 +268,15 @@ export class Foley {
         level.setValueAtTime(gain, at + hold)
         level.linearRampToValueAtTime(0, at + duration)
       } else level.exponentialRampToValueAtTime(.00001, at + duration)
+      this.shots.add(source)
+      source.onended = () => this.shots.delete(source)
       source.stop(at + duration + .005)
     } else level.value = 0
     return { level, pan: channel.pan, source }
   }
 
   step(running) {
-    if (!this.ctx || this.ctx.currentTime < this.nextStep) return
+    if (this.hidden || this.muted || this.ctx?.state !== 'running' || this.ctx.currentTime < this.nextStep) return
     this.nextStep = this.ctx.currentTime + .12
     this.foot *= -1
     this.play('step', 'carpet', this.foot * .12, running ? 1 : .65)
@@ -195,7 +289,7 @@ export class Foley {
       this.stopLoop('bell')
     }
     volume = clamp(volume, 0, 1)
-    if (!ctx || ctx.state !== 'running' || this.muted || !volume) return
+    if (!ctx || ctx.state !== 'running' || this.hidden || this.muted || !volume) return
     pan = clamp(pan, -1, 1)
     const now = ctx.currentTime
     const tone = (delay, hz, end, seconds, gain, wave = 'sine') =>
@@ -384,7 +478,7 @@ export class Foley {
     // Server projections include carried and stowed clocks. Ignore raw object
     // flags, which could otherwise reveal a clock from the wrong room.
     let alarm, doorAlarm
-    if (room && camera && !this.muted && this.ctx.state === 'running') {
+    if (room && camera && this.ctx.state === 'running') {
       for (const source of room.alarms ?? []) {
         const pos = position(source, camera)
         if (source.throughDoor) {
@@ -408,7 +502,7 @@ export class Foley {
 
   ambience(room, objects = [], camera) {
     const ctx = this.ctx
-    if (!ctx) return
+    if (!ctx || this.hidden || this.muted) return
     this.mixAlarms(room, camera)
     // Check pickup and room changes before throttling the spatial mix. The
     // server can send one last ringing snapshot after the local answer click.
@@ -418,7 +512,7 @@ export class Foley {
     if (this.bell && this.bell.key !== key) this.stopLoop('bell')
     if (ctx.state !== 'running') return
     const now = ctx.currentTime
-    if (!room || !camera || this.muted) {
+    if (!room || !camera) {
       if (this.beds) {
         for (const bed of Object.values(this.beds)) {
           bed.level.setTargetAtTime(0, now, .047)
