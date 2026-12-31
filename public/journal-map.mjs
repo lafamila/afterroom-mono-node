@@ -77,7 +77,11 @@ function restore(saved) {
     pairs.add(from + ':' + to)
     links.push({ id, from, to, condition: options.includes(condition) ? condition : '' })
   }
-  return { rooms, links, nextId, nextNumber }
+  // Back to front. Saves from before free placement use the original room order.
+  const roomIds = rooms.map(room => room.id)
+  const order = list(saved?.stack, roomLimit).filter(id => roomIds.includes(id))
+  const stack = [...new Set([...order, ...roomIds])]
+  return { rooms, links, stack, nextId, nextNumber }
 }
 
 // Edits replace only changed branches. Unchanged rooms can be shared across
@@ -127,13 +131,15 @@ export function createMap(saved = null) {
       const { nextId: id, nextNumber: number } = data
       if (!position(x, y) || data.rooms.length >= roomLimit || !serial(id) || !serial(number)) return null
       const room = { id, number, x, y, doors: [], objects: [] }
-      edit({ rooms: [...data.rooms, room], nextId: id + 1, nextNumber: number + 1 })
+      edit({ rooms: [...data.rooms, room], stack: [...data.stack, id], nextId: id + 1, nextNumber: number + 1 })
       return id
     },
     move(roomId, x, y) {
       const room = roomById(roomId)
       if (!room || !position(x, y) || (x === room.x && y === room.y)) return false
-      return edit({ rooms: replace(room, { x, y }) })
+      const stack = data.stack.filter(id => id !== roomId)
+      stack.push(roomId)
+      return edit({ rooms: replace(room, { x, y }), stack })
     },
     addDoor(roomId, side) {
       const room = roomById(roomId)
@@ -173,7 +179,7 @@ export function createMap(saved = null) {
       }
       const links = data.links.filter(l => l.id !== id && !removed.has(l.from) && !removed.has(l.to))
       if (rooms === data.rooms && links.length === data.links.length) return false
-      return edit({ rooms, links })
+      return edit({ rooms, links, stack: room ? data.stack.filter(value => value !== id) : data.stack })
     },
   }
 }

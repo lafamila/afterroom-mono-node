@@ -87,6 +87,44 @@ test('routes have a direction, support multiple destinations and reject bad endp
   assert.deepEqual(map.data.links.at(-1), { id: remote, from: radio, to: right, condition: 'off' })
 })
 
+test('a drop can cover another room without changing room numbers, links or drawing history', () => {
+  const { map, a, b, left, right, radio } = sample()
+  map.connect(left, right)
+  map.setCondition(map.connect(radio, right), 'on')
+  const before = map.data
+  assert.deepEqual(before.stack, [a, b])
+  assert.equal(map.move(a, 8, 0), true)
+  const dropped = map.data
+  assert.deepEqual(dropped.rooms, [{ ...before.rooms[0], x: 8, y: 0 }, before.rooms[1]])
+  assert.deepEqual(dropped.links, before.links)
+  assert.deepEqual(dropped.stack, [b, a])
+  assert.equal(map.undo(), true)
+  assert.deepEqual(map.data, before)
+  assert.equal(map.redo(), true)
+  assert.deepEqual(map.data, dropped)
+  const loaded = createMap(JSON.stringify(dropped))
+  assert.deepEqual(loaded.data, dropped)
+  assert.equal(loaded.move(b, -200, 400), true)
+  assert.deepEqual(loaded.data.stack, [a, b])
+  assert.equal(loaded.remove(a), true)
+  assert.deepEqual(loaded.data.stack, [b])
+  loaded.undo()
+  assert.deepEqual(loaded.data.stack, [a, b])
+})
+
+test('old or partial saves recover a unique stacking order for every existing room', () => {
+  const { map, a, b, radio } = sample()
+  const c = map.addRoom(-12, 45)
+  const saved = { ...map.data }
+  delete saved.stack
+  assert.deepEqual(createMap(saved).data.stack, [a, b, c])
+  saved.stack = [b, 1000, b, radio, null, a]
+  const stack = createMap(saved).data.stack
+  assert.equal(stack.length, 3)
+  assert.deepEqual(new Set(stack), new Set([a, b, c]))
+  assert.ok(stack.indexOf(b) < stack.indexOf(a))
+})
+
 test('conditions reflect the item, allow clearing and cannot be shared or forged', () => {
   const { map, a, left } = sample()
   for (const [kind, spec] of Object.entries(kinds)) {

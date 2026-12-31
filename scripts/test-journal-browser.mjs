@@ -29,19 +29,25 @@ async function shot(p, name) {
   if (output) await p.screenshot({ path: join(output, name + '.png'), scale: 'css' })
 }
 
-async function drag(p, mobile, x, y, dx, dy) {
+async function drag(p, mobile, x, y, dx, dy, { during = null, cancel = false } = {}) {
   if (mobile) {
     const cdp = await p.context().newCDPSession(p)
-    for (let i = 0; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', {
-      type: i ? 'touchMove' : 'touchStart',
-      touchPoints: [{ x: x + dx * i / 6, y: y + dy * i / 6, id: 1 }],
-    })
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await cdp.detach()
+    try {
+      for (let i = 0; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', {
+        type: i ? 'touchMove' : 'touchStart',
+        touchPoints: [{ x: x + dx * i / 6, y: y + dy * i / 6, id: 1 }],
+      })
+      if (during) await during()
+      await cdp.send('Input.dispatchTouchEvent', { type: cancel ? 'touchCancel' : 'touchEnd', touchPoints: [] })
+    } finally {
+      await cdp.detach()
+    }
   } else {
     await p.mouse.move(x, y)
     await p.mouse.down()
     await p.mouse.move(x + dx, y + dy, { steps: 6 })
+    if (during) await during()
+    if (cancel) await p.keyboard.press('Escape')
     await p.mouse.up()
   }
 }
@@ -58,6 +64,92 @@ async function pinch(p, board) {
   }
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await cdp.detach()
+}
+
+async function overlap(p, mobile, hit, tool, open) {
+  const saved = () => p.evaluate(() => JSON.parse(sessionStorage.getItem('afterroom.journal.v1')))
+  const before = await saved()
+  const [a, b] = before.data.rooms
+  const selector = id => '.jn-room[data-room="' + id + '"]'
+  const box = id => p.locator(selector(id) + ' .jn-box').boundingBox()
+  const top = id => p.locator(selector(id) + ' .jn-box').evaluate(el => {
+    const { x, y } = el.getBoundingClientRect()
+    return +document.elementFromPoint(x + 8, y + 8).closest('.jn-room').dataset.room
+  })
+  const first = await box(a.id), second = await box(b.id)
+  const dx = second.x - first.x, dy = second.y - first.y
+  const active = p.locator(selector(a.id) + '.jn-dragging')
+  const path = () => p.getAttribute('.jn-route .jn-stroke', 'd')
+  const oldPath = await path()
+  async function during() {
+    await active.waitFor()
+    await p.waitForFunction(old => document.querySelector('.jn-route .jn-stroke').getAttribute('d') !== old, oldPath)
+    const opacity = await active.evaluate(el => Number(getComputedStyle(el).opacity))
+    assert.ok(opacity > 0 && opacity < 1)
+    assert.deepEqual(await saved(), before, 'the drag preview must not be persisted')
+  }
+  // Cancel from the interior, then drag the room number onto the other room.
+  await drag(p, mobile, first.x + first.width * .25, first.y + first.height * .25, dx * .61, dy * .61, {
+    cancel: true,
+    during: async () => {
+      await during()
+      await shot(p, mobile ? 'touch-dragging' : 'desktop-dragging')
+    },
+  })
+  await active.waitFor({ state: 'detached' })
+  assert.ok(await p.isVisible('#journal'))
+  assert.equal(await path(), oldPath)
+  assert.deepEqual(await saved(), before)
+  await drag(p, mobile, first.x + 8, first.y + 8, dx, dy, { during })
+  await active.waitFor({ state: 'detached' })
+  const dropped = await saved()
+  assert.deepEqual(dropped.data.rooms, [{ ...a, x: b.x, y: b.y }, b])
+  assert.deepEqual(dropped.data.links, before.data.links)
+  assert.equal(dropped.data.stack.at(-1), a.id)
+  assert.equal(await top(a.id), a.id)
+  assert.deepEqual(await p.locator('.jn-tag text').allTextContents(), ['ON'])
+  await shot(p, mobile ? 'touch-stacked' : 'desktop-stacked')
+  await tool('undo')
+  assert.deepEqual((await saved()).data, before.data)
+  assert.equal(await path(), oldPath)
+  await tool('redo')
+  assert.deepEqual((await saved()).data, dropped.data)
+  await reloadGame(p)
+  await open()
+  assert.equal(await top(a.id), a.id)
+  await hit(selector(a.id) + ' .jn-stack')
+  assert.equal(await top(b.id), b.id)
+  assert.deepEqual(await p.locator('.jn-tag text').allTextContents(), ['소지'])
+  // Pull the previously hidden room out by its left border.
+  const cover = await box(b.id)
+  await drag(p, mobile, cover.x + 2, cover.y + cover.height * .3, -dx, -dy)
+  await p.waitForSelector('.jn-stack', { state: 'detached' })
+  const separated = await saved()
+  assert.ok(Math.abs(separated.data.rooms[1].x - a.x) < 2 && Math.abs(separated.data.rooms[1].y - a.y) < 2)
+  assert.equal(separated.data.stack.at(-1), b.id)
+  assert.deepEqual(await p.locator('.jn-tag text').allTextContents(), ['ON', '소지'])
+  if (mobile) {
+    const board = await p.locator('#jn-board').boundingBox()
+    const r = await box(b.id)
+    const x = r.x + r.width * .25, y = r.y + r.height * .25
+    const view = await p.locator('#jn-plane').evaluate(el => el.style.transform)
+    await drag(p, true, x, y, board.x + board.width - x - 3, 0, {
+      cancel: true,
+      during: () => p.waitForFunction(prior => document.getElementById('jn-plane').style.transform !== prior, view),
+    })
+    assert.deepEqual(await saved(), separated)
+    assert.equal(await p.locator('#jn-plane').evaluate(el => el.style.transform), view)
+  }
+
+  // Cross the entire other room, including at overview zoom on a narrow phone.
+  for (let i = 0; i < 4; i++) await tool('out')
+  const from = await box(b.id), via = await box(a.id)
+  await drag(p, mobile, from.x + 10, from.y + 10, 2 * (via.x - from.x), 2 * (via.y - from.y))
+  const beyond = await box(b.id)
+  assert.ok(mobile ? beyond.y > via.y + via.height : beyond.x > via.x + via.width)
+  assert.deepEqual((await saved()).data.links, before.data.links)
+  await tool('fit')
+  await shot(p, mobile ? 'touch-crossed' : 'desktop-crossed')
 }
 
 // The same controls and normal game endpoints are used on both devices.
@@ -208,6 +300,7 @@ async function draw(p, mobile) {
   await tool('undo')
   await check(2, 3)
   await shot(p, device + '-restored')
+  await overlap(p, mobile, hit, tool, open)
   console.log(device, 'room, door, object, route, condition, pan, move, zoom, undo, reload and isolation passed.')
 }
 
