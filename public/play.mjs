@@ -1,6 +1,7 @@
 import { canWrite, clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
 import { createSprayer } from './spray.mjs'
 import { createRenderer } from './graphics/renderer.mjs'
+import { createJournal } from './journal.mjs'
 import { emoteDuration, emotes } from './emotes.mjs'
 import { deadlineEffects } from './graphics/deadline.mjs'
 
@@ -12,6 +13,7 @@ function clock(ms) {
 export function createPlay({ $, audio, send, open, close, toast, escape, sound }) {
   let canvas = $('view')
   const dialog = $('dialog'), chat = $('chat'), graphics = $('graphics-status')
+  const journal = createJournal({ $, open, close, audio })
   const touch = matchMedia('(pointer:coarse),(max-width:760px)')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const keys = new Set()
@@ -34,6 +36,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     lobby,
     frame,
     last = 0,
+    lastScene = 0,
     foot = 0,
     nextMove = 0,
     offset = 0
@@ -64,7 +67,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       const blocked = phase === 'recovering' || phase === 'failed'
       graphics.hidden = !blocked || !!game?.result
       if (!blocked) return
-      if (dialog.open && $('emote-picker')) close()
+      if (dialog.open && ($('emote-picker') || $('journal'))) close()
       if (!chat.hidden) {
         chat.hidden = true
         $('message').blur()
@@ -90,6 +93,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   window.addEventListener('blur', clear)
   function stop() {
     cancelAnimationFrame(frame)
+    journal.stop()
     renderer.stop()
     setAim(false)
     resumeLook = false
@@ -117,6 +121,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       if (fresh) {
         cancelAnimationFrame(frame)
         dialog.close()
+        journal.start(myId, lobby.code, g.started)
         chat.hidden = true
         eventId = 0
         renderer.start()
@@ -218,6 +223,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
         audio.play(e.event, e.kind, clamp(pan, -1, 1), Math.min(1, 2 / (1 + distance(e, camera))))
       }
     if (finish) {
+      journal.stop()
       graphics.hidden = true
       clear()
       chat.hidden = true
@@ -432,13 +438,8 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     camera.warning = warning.intensity
     camera.roll = warning.roll
     $('progress').classList.toggle('critical', warning.critical)
-    const progress = game.tutorial
-      ? ''
-      : clock(game.deadline ? Math.ceil((game.deadline - now) / 1000) * 1000 : now - game.started) +
-        '　탈출 ' +
-        game.reached +
-        '/' +
-        lobby.players.length
+    const displayTime = clock(game.deadline ? Math.ceil((game.deadline - now) / 1000) * 1000 : now - game.started)
+    const progress = game.tutorial ? '' : displayTime + '　탈출 ' + game.reached + '/' + lobby.players.length
     if ($('progress').textContent !== progress) $('progress').textContent = progress
     for (const el of $('chats').children) if (+el.dataset.until <= now) el.hidden = true
     const scene = renderer.scene
@@ -453,13 +454,19 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
         $('emote-label').style.setProperty('--life', String(clamp(life, 0, 1)))
         $('my-emote').hidden = life <= 0
       }
+      // Limit work behind the paper. Keep the live timer and room sounds running.
+      if (!game.result) audio.ambience(game.room, game.objects, camera)
+      if (dialog.open && $('journal') && !game.result) {
+        if (game.deadline && $('jn-time').textContent !== displayTime) $('jn-time').textContent = displayTime
+        if (time - lastScene < 500) return
+      }
+      lastScene = time
       try {
         scene.draw(spray.preview(game.room), camera, game.objects, game.players, time / 1000, now)
       } catch (error) {
         renderer.failed(error)
         return
       }
-      if (!game.result) audio.ambience(game.room, game.objects, camera)
     }
   }
 
@@ -479,7 +486,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   // Keep the mouse locked between clicks. Touch and pen use absolute canvas coordinates.
   let captured = false,
     resumeLook = false,
-    pickerUnlock = false
+    overlayUnlock = false
   function lockMouse() {
     if (!active() || document.pointerLockElement === canvas) return
     // An embedded browser may refuse pointer lock. Ordinary mouse motion
@@ -497,11 +504,11 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     if (captured) {
       resumeLook = true
     } else if (wasCaptured && active()) {
-      // A fast V + number can close the picker before the browser finishes unlocking.
-      if (pickerUnlock) lockMouse()
+      // A second key may close the overlay before the browser finishes unlocking.
+      if (overlayUnlock) lockMouse()
       else pause()
     }
-    pickerUnlock = false
+    overlayUnlock = false
   })
   function glyph(choice) {
     return `<svg aria-hidden="true" viewBox="0 0 32 32"><path d="${choice.path}"/></svg>`
@@ -511,15 +518,19 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     for (const button of $('emote-picker').querySelectorAll('button')) button.disabled = !!camera.emote
   }
 
-  function showEmotes() {
-    // Even during cooldown, reserve the number keys for the picker, never the bag.
+  function showOverlay(show) {
     if (!active()) return
     clear()
+    overlayUnlock = captured || document.pointerLockElement === canvas
+    show()
+  }
+
+  function showEmotes() {
+    // Even during cooldown, reserve the number keys for the picker, never the bag.
     const options = emotes.map((choice, i) =>
       `<button data-emote="${choice.kind}" style="--signal:${choice.color};--angle:${i * 72}deg" aria-label="${choice.label}">
          <span>${glyph(choice)}${choice.label}<kbd>${i + 1}</kbd></span>
        </button>`).join('')
-    pickerUnlock = captured || document.pointerLockElement === canvas
     open('감정표현', '<div id="emote-picker" role="group" aria-label="감정표현">' + options + '</div>')
     setEmoteAvailability()
     $('emote-picker').onclick = (event) => {
@@ -687,7 +698,9 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     audio.play(event[type] ?? type, item.kind)
   }
   document.addEventListener('keydown', (e) => {
-    if (!game || !graphics.hidden || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return
+    if (!game || !graphics.hidden || e.isComposing) return
+    if (dialog.open && $('journal')) return journal.keydown(e)
+    if (e.ctrlKey || e.metaKey || e.altKey) return
     if (dialog.open) {
       if ($('emote-picker') && !e.repeat) {
         if (/^(Digit|Numpad)[1-5]$/.test(e.code)) {
@@ -708,9 +721,9 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       }
       return
     }
-    if (e.code === 'KeyV') {
+    if (e.code === 'KeyV' || e.code === 'KeyM') {
       e.preventDefault()
-      if (!e.repeat) showEmotes()
+      if (!e.repeat) showOverlay(e.code === 'KeyM' ? journal.show : showEmotes)
       return
     }
     if (/^Digit[1-5]$/.test(e.code) && !e.repeat) return deploy(Number(e.code.at(-1)) - 1)
@@ -820,7 +833,8 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     pad.firstElementChild.style.transform = 'translate(' + stickX * 36 + 'px,' + stickY * 36 + 'px)'
   }
   pad.onpointerup = pad.onpointercancel = clear
-  $('touchEmote').onclick = showEmotes
+  $('touchEmote').onclick = () => showOverlay(showEmotes)
+  $('touchJournal').onclick = () => showOverlay(journal.show)
   $('touchChat').onclick = () => interact('Enter')
   $('drop').onclick = () => interact('KeyQ')
   return { update, stop }

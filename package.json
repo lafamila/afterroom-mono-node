@@ -17,6 +17,7 @@
     "test:friends": "node scripts/test-workspace-auth.mjs --browser",
     "test:deadline": "node scripts/test-deadline-browser.mjs",
     "test:emotes": "node scripts/test-emotes-browser.mjs",
+    "test:journal": "node scripts/test-journal-browser.mjs",
     "test:mobile-recovery": "node scripts/test-mobile-recovery.mjs",
     "dev:social": "node scripts/test-workspace-auth.mjs --play",
     "onboarding": "node --env-file-if-exists=.env scripts/auth-onboarding.mjs",

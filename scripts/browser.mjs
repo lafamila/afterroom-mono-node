@@ -105,7 +105,7 @@ try {
     assert.equal(await p.locator('#era,#pause').count(), 0)
     assert.ok(!('past' in g.me) && !('past' in g.room))
     assert.equal(await p.locator('#hint button').count(), 0)
-    assert.equal(await p.locator('#keys kbd').count(), 8)
+    assert.deepEqual(await p.locator('#keys kbd').allTextContents(), ['W', 'A', 'S', 'D', 'Shift', 'Enter', 'V', 'M', 'Esc'])
   }
   await a.keyboard.press('1')
   await a.waitForFunction(() => document.getElementById('held').textContent.includes('읽기'))
