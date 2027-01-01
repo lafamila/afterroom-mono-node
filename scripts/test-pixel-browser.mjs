@@ -311,15 +311,28 @@ async function radio(page, touch) {
   await page.locator(use).filter({hasText:'전원'}).waitFor()
   await page.locator(pickup).filter({hasText:'들기'}).waitFor()
   await shot(page, touch ? 'touch-radio' : 'desktop-radio')
-  const radio = g => g.objects.find(o => o.kind === 'radio')
-  const before = radio((await state(page)).game).on
+  const findRadio = g => g.objects.find(o => o.kind === 'radio')
+  const before = findRadio((await state(page)).game).on
+  const requests = []
+  const record = r => {
+    if (r.url() === base+'/api/action') requests.push(r.postDataJSON().type)
+  }
+  page.on('request', record)
   const toggled = await immediate(page, 'toggle', () => touch ? page.tap(use) : page.keyboard.press('e'))
-  assert.equal(radio(toggled).on, !before)
+  page.off('request', record)
+  assert.equal(requests[0],'toggle','a stationary switch needs no preliminary move request')
+  assert.equal(findRadio(toggled).on, !before)
   assert.equal(toggled.me.held,null)
+  const box = await page.locator('#pixel-view').boundingBox()
+  const view = fieldView(toggled.room,toggled.me,box.width,box.height,touch)
+  const item = findRadio(toggled)
+  const x = (view.x+px(item.x))*box.width/view.w, y = (view.y+py(item.z)-7)*box.height/view.h
+  const tap = () => touch ? page.touchscreen.tap(x,y) : page.mouse.click(x,y)
+  assert.equal(findRadio(await immediate(page,'toggle',tap)).on,before)
   const taken = await immediate(page,'pickup',() => touch ? page.tap(pickup) : page.keyboard.press('f'))
   assert.equal(taken.me.held.kind,'radio')
   const held = await immediate(page,'toggle',() => touch ? page.tap('#pixel-hand') : page.keyboard.press('r'))
-  assert.equal(held.me.held.on,before)
+  assert.equal(held.me.held.on,!before)
   assert.equal((await immediate(page,'drop',() => touch ? page.tap('#drop') : page.keyboard.press('q'))).me.held,null)
   await act(page,'leave')
   await page.waitForSelector('#home:visible')

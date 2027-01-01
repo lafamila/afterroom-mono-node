@@ -454,8 +454,8 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     return actions
   }
 
-  async function flush() {
-    if (pending || (!dx && !dz && !turn)) return
+  async function flush(includeTurn = true) {
+    if (pending || (!dx && !dz && !(turn && includeTurn))) return
     pendingRunMs = runMs
     pending = send('move', { dx, dz, yaw: camera.yaw, run: runMs > 0 })
     dx = dz = runMs = 0
@@ -773,14 +773,19 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     const item = explicit ?? (held ? camera.held : faceTarget(game, camera))
     if (!item) return toast(held ? '손에 든 물건이 없다.' : '눈앞에 잡히는 것이 없다.')
     if (!held) {
-      camera.yaw = Math.atan2(item.x - camera.x, camera.z - item.z)
-      turn = true
+      const yaw = Math.atan2(item.x - camera.x, camera.z - item.z)
+      if (Math.abs(yaw-camera.yaw) > 1e-6) {
+        camera.yaw = yaw
+        turn = true
+      }
       target = item
     }
     transit = true
     try {
       if (pending) await pending
-      await flush()
+      // The next movement tick can send a facing-only change. Interactions
+      // check reach immediately and pushing or dropping still flush the yaw.
+      await flush(false)
     } finally {
       transit = false
     }
@@ -881,7 +886,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     else type = 'toggle'
     transit = true
     if (pending) await pending
-    await flush()
+    await flush(!pixel || type === 'drop')
     const returnToFirstPerson = pixel && type === 'door'
     const next = await send(type, { id: item.id })
     transit = false
