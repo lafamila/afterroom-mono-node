@@ -61,7 +61,8 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     offset = 0
   let dx = 0,
     dz = 0,
-    ran = false,
+    runMs = 0,
+    pendingRunMs = 0,
     turn = false,
     pending = null,
     transit = false,
@@ -178,7 +179,8 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       spray.discard()
       Object.assign(camera, g.me, { pitch: 0 })
       dx = dz = 0
-      turn = ran = false
+      turn = false
+      runMs = pendingRunMs = 0
       target = null
       promptActions('hint', [])
       clear()
@@ -454,11 +456,13 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
 
   async function flush() {
     if (pending || (!dx && !dz && !turn)) return
-    pending = send('move', { dx, dz, yaw: camera.yaw, run: ran })
-    dx = dz = 0
-    turn = ran = false
+    pendingRunMs = runMs
+    pending = send('move', { dx, dz, yaw: camera.yaw, run: runMs > 0 })
+    dx = dz = runMs = 0
+    turn = false
     const next = await pending
     pending = null
+    pendingRunMs = 0
     if (next?.game && game === next.game) {
       camera.x = game.me.x + dx
       camera.z = game.me.z + dz
@@ -503,7 +507,8 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
         camera.yaw = motion.yaw
         turn = true
       }
-      const step = travelDistance(dt*1000,run,sprint,now) / Math.max(1, Math.hypot(motion.x, motion.z))
+      const distanceLimit = travelDistance(dt*1000, run, sprint, now, runMs+pendingRunMs)
+      const step = distanceLimit / Math.max(1, Math.hypot(motion.x, motion.z))
       const x = camera.x,
         z = camera.z
       if (Math.hypot(dx, dz) < 1.4)
@@ -515,7 +520,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
           motion.z * step,
         )
       const length = Math.hypot(camera.x - x, camera.z - z)
-      if (length && run) ran = true
+      if (length && run) runMs += dt*1000
       dx += camera.x - x
       dz += camera.z - z
       const before = foot

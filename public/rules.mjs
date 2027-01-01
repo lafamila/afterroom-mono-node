@@ -23,11 +23,13 @@ export const sprintMs = 5000
 export const windedMs = 3000
 export const windedSpeed = speed(false) * .6
 
-// Split a step that reaches the sprint limit; the rest is slow walking.
-export function travelDistance(ms, run, sprint, now) {
-  if (sprint?.windedUntil > now) return ms * windedSpeed / 1000
-  if (!run) return ms * speed(false) / 1000
-  const fast = Math.min(ms, sprint?.remaining || sprintMs)
+// A step may cross either end of the recovery window. The client subtracts
+// movement that hasn't reached the server snapshot yet.
+export function travelDistance(ms, run, sprint, now, pendingMs = 0) {
+  const ready = sprint?.windedUntil ? clamp(now-sprint.windedUntil,0,ms) : ms
+  if (!run) return (ready*speed(false) + (ms-ready)*windedSpeed) / 1000
+  const remaining = sprint?.windedUntil ? sprintMs : sprint?.remaining ?? sprintMs
+  const fast = clamp(remaining-pendingMs,0,ready)
   return (fast * speed(true) + (ms-fast) * windedSpeed) / 1000
 }
 

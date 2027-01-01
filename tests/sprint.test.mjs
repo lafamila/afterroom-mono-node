@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Game } from '../server/game.mjs'
-import { speed } from '../public/rules.mjs'
+import { speed, travelDistance } from '../public/rules.mjs'
 
 const start = 60000
 const normal = { remaining:5000, windedUntil:0 }
@@ -31,7 +31,7 @@ for (const pixel of [false,true]) {
     for (let i=0;i<29;i++) assert.ok(Math.abs(move(100,i%2===0,2)-.171)<1e-6)
     assert.deepEqual(view(99).me.sprint,{remaining:0,windedUntil:start+8000})
     assert.deepEqual(view(100).me.sprint,normal)
-    assert.ok(Math.abs(move(200)-1.08)<1e-6)
+    assert.ok(Math.abs(move(200)-(.171+.54))<1e-6)
     const peer = game.view('b',start+8100)
     assert.deepEqual(peer.me.sprint,normal)
     assert.equal('sprint' in peer.players[0],false)
@@ -72,4 +72,30 @@ test('an analog run is limited by time, not just distance, and fatigue survives 
   game.act('a',{type:'door',id:'0-0'},start+5110)
   assert.equal(view(10).room.goal,true)
   assert.deepEqual(view(10).me.sprint,before)
+})
+
+test('time banked while winded cannot become extra sprint distance at recovery',()=>{
+  const {move,view} = track()
+  for (let i=0;i<50;i++) move(100)
+  for (let i=0;i<26;i++) move(100,true,2)
+  assert.ok(Math.abs(move(400,true,2)-.684)<1e-6)
+  assert.deepEqual(view().me.sprint,normal)
+  assert.equal(move(0,true,2),0)
+  assert.ok(Math.abs(move(100,true,2)-.54)<1e-6)
+})
+
+test('slow updates carrying continuous running do not grant rest during the reported steps',()=>{
+  const {move,view} = track()
+  for(let i=0;i<9;i++) move(600,true,1.5)
+  assert.equal(view().me.sprint.remaining,0)
+  assert.ok(view().me.sprint.windedUntil>start+5400)
+})
+
+test('render frames share the last sprint milliseconds until movement is acknowledged',()=>{
+  const last = { remaining:40, windedUntil:0 }
+  let travel = 0
+  for(let i=0;i<5;i++) travel += travelDistance(16,true,last,start+i*16,i*16)
+  assert.ok(Math.abs(travel-.2844)<1e-6)
+  const winded = { remaining:0, windedUntil:start+40 }
+  assert.ok(Math.abs(travelDistance(100,true,winded,start+100)-(.04*1.71+.06*5.4))<1e-6)
 })
