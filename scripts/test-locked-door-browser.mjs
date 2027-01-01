@@ -77,8 +77,13 @@ async function checkDoor(base) {
   await Promise.all(pages.map(async (page) => {
     await walkTo(page, door.x, door.z + 1.3)
     await act(page, 'move', { dx: 0, dz: 0, yaw: door.yaw })
+  }))
+  const { me, players:[other] } = (await state(host)).game
+  assert.ok(Math.hypot(me.x - other.x, me.z - other.z) < .02)
+  await Promise.all(pages.map(async page => {
     await reloadGame(page)
     await page.locator('#hint').getByText('문 열기', { exact: false }).waitFor()
+    assert.doesNotMatch(await page.innerText('#hint'), /탐사일지 공유/)
     await page.evaluate(async () => {
       const { Foley } = await import('/audio.mjs')
       const play = Foley.prototype.play

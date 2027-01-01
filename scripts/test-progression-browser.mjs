@@ -32,7 +32,7 @@ async function use(page, key, action) {
   assert.ok(r.ok(), await r.text())
   return r.json()
 }
-// Count light chalk pixels on the upper part of the board itself, without the HUD.
+// Sample the journal emblem on the board itself, without the HUD.
 async function boardInk(page) {
   return page.evaluate(
     () =>
@@ -40,12 +40,12 @@ async function boardInk(page) {
         requestAnimationFrame(() => {
           const canvas = document.getElementById('view')
           const gl = canvas.getContext('webgl2')
-          const w = Math.floor(canvas.width * 0.36),
-            h = Math.floor(canvas.height * 0.12)
+          const w = Math.floor(canvas.width * 0.34),
+            h = Math.floor(canvas.height * 0.25)
           const pixels = new Uint8Array(w * h * 4)
           gl.readPixels(
-            Math.floor(canvas.width * 0.28),
-            Math.floor(canvas.height * 0.48),
+            Math.floor(canvas.width * 0.33),
+            Math.floor(canvas.height * 0.29),
             w,
             h,
             gl.RGBA,
@@ -65,23 +65,45 @@ async function chalkboard(page) {
   await walkTo(page, -3.6, -3.65)
   await act(page, 'move', { dx: 0, dz: 0, yaw: 0 })
   await reloadGame(page)
-  await page.waitForFunction(() => document.getElementById('hint').textContent.includes('읽기'))
-  await use(page, 'e', 'read')
-  await page.waitForSelector('#memo textarea[readonly]')
-  assert.equal(await page.locator('#memo button').count(), 0)
-  await page.keyboard.press('Escape')
-  await act(page, 'pickup', { id: '0-chalk' })
-  await page.waitForFunction(() => document.getElementById('hint').textContent.includes('쓰기'))
-  const before = await boardInk(page)
-  await use(page, 'e', 'read')
-  await page.fill('#memo textarea', '분필로 남긴 기록')
-  await page.click('#memo button')
-  await page.waitForSelector('#dialog', { state: 'hidden' })
-  const { game } = await state(page)
-  assert.equal(game.objects.find((o) => o.kind === 'board').text, '분필로 남긴 기록')
-  await page.waitForTimeout(400)
+  const hint = page.locator('#hint').filter({ hasText: '탐사일지 기록' })
+  const saved = page.locator('#board-records').filter({ hasText: '기록되었습니다' })
+  async function saveJournal() {
+    await hint.waitFor()
+    await page.keyboard.press('e')
+    await saved.waitFor()
+    const { game } = await state(page)
+    assert.equal(game.objects.find(o => o.kind === 'board').entries, 2)
+    assert.equal(game.players.length, 0)
+    return game.me.held
+  }
+  await hint.waitFor()
+  assert.equal((await state(page)).game.objects.find(o => o.kind === 'board').entries, 1)
+  assert.ok((await boardInk(page)) > 100, 'the example journal has a visible chalk mark')
+  await shot(page, 'board-example')
+  assert.equal(await saveJournal(), null)
+  await shot(page, 'board-authors')
+  await saved.getByRole('button', { name:'탐사원 서윤' }).click()
+  await page.waitForSelector('#jn-peer-plane .jn-room')
+  assert.equal(await page.locator('#jn-peer-plane .jn-room').count(), 4)
+  assert.equal(await page.locator('#jn-peer-plane .jn-route').count(), 7)
+  assert.equal(await page.locator('#jn-peer-plane .jn-condition').count(), 2)
+  assert.equal(await page.locator('#jn-plane .jn-room').count(), 0)
+  await shot(page, 'board-compare')
+  await page.click('#jn-new')
+  await page.click('#jn-context [data-action=object]')
+  await page.click('[data-kind=lamp]')
+  await shot(page, 'board-notes')
+  await page.keyboard.press('m')
+  await page.waitForSelector('#dialog[open]', { state:'hidden' })
   await shot(page, 'board-written')
-  assert.ok((await boardInk(page)) > before + 100, 'writing must be rendered on the 3D board')
+  assert.ok((await boardInk(page)) > 100, 'the journal mark must remain on the 3D board')
+  await act(page, 'pickup', { id: '0-chalk' })
+  await page.locator('#held').filter({ hasText: '내려놓기' }).waitFor()
+  assert.equal((await saveJournal()).id, '0-chalk')
+  await saved.getByRole('button', { name:'탐사원 서윤' }).click()
+  await page.waitForSelector('#jn-plane .jn-object')
+  assert.equal(await page.locator('#jn-peer-plane .jn-room').count(), 4)
+  await page.keyboard.press('Escape')
   await walkTo(page, 0, -3.65)
 }
 async function startTutorial(page) {
