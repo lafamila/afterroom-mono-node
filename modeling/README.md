@@ -89,17 +89,17 @@ npm run test:help
 
 ## 도트 탐사 에셋
 
-다음 명령은 저장소 루트에서 실행한다. 재생성하면 `public/pixel/`의 대응 PNG를 교체한다. 웹에서 플레이할 때는 완성된 파일만 필요하다.
+원화와 변환 도구는 이 폴더에 보관한다. Node 24와 FFmpeg가 있는 환경에서 저장소 루트 기준으로 아래 명령을 실행하면 `public/pixel/`의 PNG를 교체한다. 웹 서버와 브라우저에는 완성된 파일만 필요하다.
 
 ```sh
 node modeling/pixel_explorer.mjs
-python3 modeling/pixel_props.py
+node modeling/pixel_props.mjs
 sh modeling/pixel-room.sh
 node --test tests/pixel-explorer.test.mjs tests/pixel-props.test.mjs tests/pixel-field.test.mjs
 npm run test:pixel-render
 ```
 
-- **탐사원**은 기존 방호복 메시와 손, 걸음걸이, 제스처를 [직교 투영](pixel_explorer.mjs)한다. 팔방향 상체와 다리를 따로 저장해 물건을 들고 걷거나 달리면서도 감정표현을 할 수 있다. `--proof` 뒤에 기존 폴더를 지정하면 자세 비교 시트를 추가로 만든다.
-- **소품**은 [현재·과거 게임 메시를 픽셀 단위로 변환](pixel_props.py)한다. 두 시대 각각 기본 12종과 열린 서랍, 빈 캔, 전원·전화벨·칠판 기록 수에 해당하는 모습을 포함한다. 두 생성기는 Node 24 또는 Python 3 표준 라이브러리를 사용한다.
-- **방과 문**은 이미지 생성 도구로 제작한 [벽지·문·카펫](pixel-room.png)과 [추가 재질](pixel-finishes.png)을 [FFmpeg로 분리·배치](pixel-room.sh)한다. [원본 프롬프트와 배치](pixel-room.txt)를 함께 보존한다. 실제 바닥과 통로는 서버가 제공한 사각형 합집합을 그대로 쓰며 동·서·남·북 벽의 스프레이 위치는 3D와 같은 좌표로 계산한다.
+- **탐사원**은 [기준 원화](pixel-explorer/master.png)에서 [다섯 방향](pixel-explorer/turn.png), [방호복](pixel-explorer/suit.png), [장비](pixel-explorer/gear.png)를 따로 그렸다. [부품 분리](pixel-explorer/parts.mjs)와 [동작 조립](pixel_explorer.mjs)을 거쳐 8방향의 걷기와 달리기를 각각 12프레임으로 만든다. 상체와 다리를 따로 저장해 동료에게 손짓하거나 물건을 들 때도 걸음이 이어진다. `--proof` 뒤에 기존 폴더를 지정하면 자세 비교 시트가 추가된다. [제작 기록](pixel-explorer/source.txt)에 원화별 참조와 프롬프트를 보관한다.
+- **소품**은 [현재](pixel-props-present.png)와 [과거](pixel-props-past.png) 원화에서 각 물건의 외곽을 구한 뒤 종횡비를 유지해 공통 바닥선에 맞춘다. [소품 생성기](pixel_props.mjs)는 기본 12종에 열린 서랍, 빈 캔, 전원, 전화벨, 칠판 기록 수를 반영해 시대마다 25장을 묶는다. [제작 기록](pixel-props.txt)과 두 원화는 도트 전용이다.
+- **방과 문**은 [벽지와 카펫](pixel-room.png), [추가 재질](pixel-finishes.png), [문 네 종류의 정면과 옆벽 단면](pixel-doors.png)을 [FFmpeg로 분리·배치](pixel-room.sh)한다. [원본 프롬프트와 배치](pixel-room.txt)를 함께 보존한다. 실제 바닥과 통로는 서버가 제공한 사각형 합집합을 그대로 쓰며 동·서·남·북 벽의 스프레이 위치는 3D와 같은 좌표로 계산한다.
 - **글꼴**은 이민서의 [Galmuri](https://github.com/quiple/galmuri) 14와 11 Bold를 사용한다. WOFF2 파일과 함께 [SIL Open Font License 1.1](../public/pixel/OFL.txt)을 배포한다.

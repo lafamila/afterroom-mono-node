@@ -150,4 +150,4 @@ docker run --rm -p 127.0.0.1:3055:3055 -v afterroom-data:/app/.data --env-file .
 
 운영은 HTTPS 공개 주소와 별도 승인된 OIDC 클라이언트, Chat 허용 목록이 필요하다. 리버스 프록시에서 원래 Origin을 유지한다. 컨테이너에서 localhost는 컨테이너 자신을 가리킨다. 상태 확인은 GET /health. 로컬 게스트 연습용 컨테이너는 `docker run --rm -p 127.0.0.1:3055:3055 -v afterroom-local:/app/.data -e NODE_ENV=development afterroom-web-node:local`로 시작한다.
 
-[Blender MCP 및 도트 에셋 제작 과정](modeling/README.md) · [Pretendard 라이선스](docs/Pretendard-LICENSE.txt) · [갈무리 라이선스](public/pixel/OFL.txt). 메뉴 배경과 도트 방의 재질은 생성 이미지다. 두 화면 모두 같은 서버의 방 데이터를 사용하고 효과음은 Web Audio로 합성한다.
+[Blender MCP 및 도트 에셋 제작 과정](modeling/README.md) · [Pretendard 라이선스](docs/Pretendard-LICENSE.txt) · [갈무리 라이선스](public/pixel/OFL.txt). 메뉴 배경과 도트 탐사원, 소품, 방과 문의 원화는 이미지 생성 도구로 제작했다. 두 화면 모두 같은 서버의 방 데이터를 사용하고 효과음은 Web Audio로 합성한다.

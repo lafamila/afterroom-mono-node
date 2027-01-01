@@ -32,7 +32,7 @@ public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성
 ## 방과 시간대
 서버가 시드에 따라 방 연결과 목표 시간대를 정한다. `server/world.mjs`의 `passage`는 문에 `past` 값이 없으면 시간대를 유지하고, 값이 있으면 그 시간대로 전환한다. 소지품의 `shift` 효과는 일반 이동의 결과를 반전한다. 마지막 문은 목표 시간대에서만 탈출 방으로 연결되며, 다른 시간대에서는 그 시간대의 시작 방으로 돌아간다. `server/game.mjs`는 이동과 자명종 판정에 같은 경로를 사용한다. 목표 전화기와 도착 판정은 목표 시간대에만 존재한다. `tests/era-routes.test.mjs`에서 빈손으로 탈출할 수 있는지 경로 탐색과 실제 이동 명령으로 검증한다.
 
-화면은 방의 `propSet`으로 두 소품 세트 중 하나를 선택한다. 바닥, 서랍 안, 손에 들고 있는 물건 모두 같은 기준을 적용한다. 튜토리얼 도움말의 아이템 탭은 두 세트를 같은 시점에서 미리 렌더링한 `public/guide-items/`의 사진을 사용한다. Blender MCP 재생성 방법은 [모델링 문서](modeling/README.md)를 따른다.
+화면은 방의 `propSet`으로 두 소품 세트 중 하나를 선택한다. 바닥, 서랍 안, 손에 들고 있는 물건 모두 같은 기준을 적용한다. 튜토리얼 도움말의 아이템 탭은 3D에서 `public/guide-items/`의 사진을, 도트 모드에서 실제 플레이와 같은 `public/pixel/props.png`를 사용한다. Blender MCP와 도트 원화의 재생성 방법은 [모델링 문서](modeling/README.md)를 따른다.
 
 튜토리얼의 도움말은 처음 입장할 때 자동으로 열린다. `public/tutorial-help.mjs`는 중복 표시를 막기 위해 현재 연습 식별자를 sessionStorage에, 자동 표시를 끈 설정은 사용자별로 localStorage에 둔다. 도움말을 닫아도 연습 메뉴에서 다시 볼 수 있다. PC와 터치 탭, 사진과 설정 저장, 일반 경기의 비노출을 `npm run test:help`로 검증한다.
 
