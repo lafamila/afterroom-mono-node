@@ -48,6 +48,22 @@ test('all seeded doors, the avatar and the whole starting area are reachable by 
   }
 })
 
+test('a smaller room takes less space without zooming its occupants or moving its centre', () => {
+  const rooms = [...tutorialWorld(8).rooms,...generate('fixed-scale',30).rooms]
+  for (const [width,height,touch] of [[1366,850,false],[1920,1080,false],[390,844,true],[844,390,true]]) {
+    const reference = fieldView(rooms[0],{x:0,z:0},width,height,touch)
+    for (const room of rooms) {
+      const view = fieldView(room,room.doors[0],width,height,touch)
+      assert.equal(view.w,reference.w)
+      assert.equal(view.h,reference.h)
+      if (!touch && room.w <= 10) {
+        assert.deepEqual(view,fieldView(room,{x:room.w/2,z:room.d/2},width,height,touch))
+        assert.ok(Math.abs(view.x-view.w/2) <= .5)
+      }
+    }
+  }
+})
+
 test('every visible wall and floor shares the same surface coordinates as existing 3D paint', () => {
   for (const room of generate('paint-uv',10).rooms) {
     assert.deepEqual(markPosition(room,FLOOR,.5,.5),{x:0,y:0})

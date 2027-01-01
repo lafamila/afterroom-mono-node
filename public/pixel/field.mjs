@@ -6,9 +6,11 @@ export const px = x => Math.round(x * tileX)
 export const py = z => Math.round(z * tileZ)
 export const wallDepth = edge => edge.c === 1 ? wallTop : edge.s ? 24 : 19
 
-// The camera moves in whole art pixels. Smaller rooms remain centred.
+// Use one scale for the whole expedition, based on the 18 m practice hall.
+// A room's own bounds only determine centring and camera travel.
+const referenceSize = 18
 export function fieldView(room, player, width, height, touch) {
-  const fit = Math.min((width - 32) / (px(room.w) + 72), (height - 70) / (py(room.d) + 105))
+  const fit = Math.min((width - 32) / (px(referenceSize) + 72), (height - 70) / (py(referenceSize) + 105))
   const scale = touch ? clamp(Math.min(width, height) / 212, 1.5, 2.5)
     : clamp(Math.round(fit * 8) / 8, Math.max(1.5, width / 970), 4)
   const w = Math.ceil(width / scale), h = Math.ceil(height / scale)
