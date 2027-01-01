@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createMap } from '../public/journal-map.mjs'
 import { kinds, reachable, walk } from '../public/rules.mjs'
 import { Game } from '../server/game.mjs'
 
@@ -78,7 +77,7 @@ function use(g, target, type, now) {
         g.act(p.id, { type: 'move', dx: (step.i - step.parent.i) * .25, dz: (step.j - step.parent.j) * .25, yaw: 0 }, now)
         assert.ok(Math.hypot(p.x - step.x, p.z - step.z) < .001, g.seed + ' missed step near ' + target.id)
       }
-      g.act(p.id, { type, id: target.id, map: type === 'saveBoard' ? createMap().data : undefined }, ++now)
+      g.act(p.id, { type, id: target.id }, ++now)
       return now
     }
     for (const [di, dj] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
@@ -111,7 +110,7 @@ function traverse(g, next, time) {
     const item = g.objects(p).find(o => o.id === gate.item)
     assert.ok(item && !kinds[item.kind].portable, g.seed)
     if (gate.state && item[gate.state] === gate.openWhen) continue
-    const action = item.kind === 'cabinet' ? 'drawer' : item.kind === 'board' ? 'saveBoard' : 'toggle'
+    const action = item.kind === 'cabinet' ? 'drawer' : item.kind === 'board' ? 'readBoard' : 'toggle'
     time = use(g, item, action, time)
   }
   assert.ok(g.view(p.id, time).room.doors.some(d => d.id === door.id && !d.locked), g.seed)

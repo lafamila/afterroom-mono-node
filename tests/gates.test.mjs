@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createMap } from '../public/journal-map.mjs'
 import { kinds } from '../public/rules.mjs'
 import { Game } from '../server/game.mjs'
 import { generate } from '../server/world.mjs'
@@ -21,7 +20,7 @@ function at(p, target) {
 
 function interact(g, p, item, type, time = start) {
   at(p, item)
-  g.act(p.id, { type, id: item.id, map: type === 'saveBoard' ? createMap().data : undefined }, time)
+  return g.act(p.id, { type, id: item.id }, time)
 }
 
 function visitGate(g, type) {
@@ -98,9 +97,9 @@ test('a visible lock rejects direct traversal, remote or unrelated interactions 
   assert.equal(g.closedGate(p), gate)
 })
 
-test('saving a journal or picking up a key unlocks once, including repeat saves and key drops', () => {
+test('reading an empty board or picking up a key unlocks once, including repeat reads and key drops', () => {
   for (const [seed, count, type, action] of [
-    ['test/53', 5, 'use', 'saveBoard'],
+    ['test/53', 5, 'use', 'readBoard'],
     ['alpha', 8, 'carry', 'pickup'],
   ]) {
     const g = game(seed, count), [p, peer] = g.players
@@ -111,6 +110,9 @@ test('saving a journal or picking up a key unlocks once, including repeat saves 
       assert.equal(item.kind, 'board')
       assert.throws(() => interact(g, p, item, 'read'), { status: 400 })
       assert.throws(() => interact(g, p, item, 'write'), { status: 400 })
+      const map = { rooms: [], links: [], stack: [], nextId: 1, nextNumber: 1 }
+      assert.throws(() => g.act(p.id, { type: 'saveBoard', id: item.id, map }, start), { status: 400 })
+      assert.deepEqual(peer.events, [])
     }
     assert.equal(doorIn(g.view(p.id, start), door).locked, true)
     interact(g, p, item, action)
@@ -118,8 +120,9 @@ test('saving a journal or picking up a key unlocks once, including repeat saves 
       Object.assign(p, { x: 0, z: 1.6, yaw: 0 })
       g.act(p.id, { type: 'drop' }, start)
     } else {
-      interact(g, p, item, action)
-      assert.equal(g.view(peer.id, start).objects.find(o => o.id === item.id).entries, 1)
+      assert.deepEqual(interact(g, p, item, action), { authors: [] })
+      assert.equal(g.view(peer.id, start).objects.find(o => o.id === item.id).entries ?? 0, 0)
+      assert.ok(!peer.events.some(e => e.event === 'write'))
     }
     for (const listener of g.players) {
       const view = g.view(listener.id, start)
@@ -338,7 +341,7 @@ test('a solo explorer can complete every room count without carrying a side-rout
         if (gate.type === 'wait') now += gate.delay
         else {
           const item = g.objects(p).find(o => o.id === gate.item)
-          const action = item.kind === 'cabinet' ? 'drawer' : item.kind === 'board' ? 'saveBoard' : 'toggle'
+          const action = item.kind === 'cabinet' ? 'drawer' : item.kind === 'board' ? 'readBoard' : 'toggle'
           interact(g, p, item, action, now)
         }
       }

@@ -77,7 +77,7 @@ test('private lobby, origin, host controls and server-enforced movement', async 
   await host('join', { code }, 400)
 })
 
-async function journalMatch(t) {
+async function journalMatch(t, peerLoadout = []) {
   const { client } = await fixture(t)
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
@@ -85,6 +85,8 @@ async function journalMatch(t) {
   const { lobby, me } = await host('create')
   const { me: recipient } = await peer('join', { code: lobby.code })
   await other('join', { code: lobby.code })
+  for (const kind of peerLoadout) await peer('buy', { kind })
+  if (peerLoadout.length) await peer('loadout', { items: peerLoadout })
   await host('settings', { count: 5, minutes: 5, seed: 'rewards/239' })
   const { game } = await host('start')
   return { host, peer, other, me, recipient, started: game.started, advance: ms => { now += ms } }
@@ -133,39 +135,71 @@ test('only the consenting HTTP sessions can exchange a large journal for this ma
   assert.equal((await peer.state()).game.result, 'timeout')
 })
 
-test('board copies require the journal route, proximity and the reader’s own record', async t => {
-  const { host, peer, other, me, started, advance } = await journalMatch(t)
+test('any nearby explorer can read a board, but only held chalk can publish or replace their own copy', async t => {
+  const { host, peer, other, me, recipient, started, advance } = await journalMatch(t, ['chalk'])
   const board = { started, id: '0-board' }
   const save = { ...board, map: createMap().data }
   const read = { ...board, authorId: me.id }
-  await host.journal('saveBoard', save, 400)
-  for (const actor of [host, peer]) {
+  async function approach(actor, pickup) {
     const { game: { me: position } } = await actor.state()
     advance(500)
     await actor('move', { dx: -position.x, dz: -position.z, yaw: 0, run: true })
+    if (pickup) await actor('pickup', { id: pickup })
     advance(500)
-    await actor('move', { dx: 2, dz: 0, yaw: Math.PI / 2, run: true })
+    await actor('move', { dx: 2, dz: 0, yaw: 0, run: true })
   }
+  await host.journal('readBoard', board, 400)
+  await approach(host, '0-chalk')
+  await approach(peer, '0-spray')
+  assert.deepEqual(await peer.journal('readBoard', board), { authors: [] })
+  await peer.journal('saveBoard', save, 400)
+  const dropped = await peer('drop')
+  assert.equal(dropped.game.me.held, null)
+  assert.deepEqual(dropped.game.me.bag, ['chalk'])
+  await peer.journal('saveBoard', save, 400)
+  await peer.journal('saveBoard', { ...save, held: { kind: 'chalk', id: '0-chalk' } }, 400)
+  assert.deepEqual(await host.journal('readBoard', board), { authors: [] })
+
   await host('saveBoard', save, 400)
   await host.journal('saveBoard', { ...save, started: started - 1 }, 409)
   const map = largeMap()
   await host.journal('saveBoard', { ...board, map })
-  await peer.journal('readBoard', read, 400)
-  const saved = await peer.journal('saveBoard', save)
-  assert.deepEqual(saved.authors, [{ id: me.id, name: me.name }])
   await peer('readBoard', read, 400)
+  await peer.journal('readBoard', { ...read, started: started - 1 }, 409)
+  for (const actor of [host, peer]) {
+    assert.deepEqual(await actor.journal('readBoard', board), { authors: [{ id: me.id, name: me.name }] })
+    assert.deepEqual((await actor.journal('readBoard', read)).map, map)
+  }
+  const deployed = await peer('deploy', { slot: 0 })
+  assert.equal(deployed.game.me.held.kind, 'chalk')
+  await peer.journal('saveBoard', save)
+  const peerCopy = { ...board, authorId: recipient.id }
+  assert.deepEqual((await host.journal('readBoard', peerCopy)).map, save.map)
   assert.deepEqual((await peer.journal('readBoard', read)).map, map)
   await host.journal('saveBoard', save)
+  await host('move', { dx: 0, dz: 0, yaw: Math.PI })
+  await host('drop')
+  await host.journal('saveBoard', { ...board, map }, 400)
+  assert.deepEqual((await host.journal('readBoard', read)).map, save.map)
   assert.deepEqual((await peer.journal('readBoard', read)).map, save.map)
   const state = await other.state()
   assert.equal(state.game.objects.find(o => o.id === board.id).entries, 2)
   assert.doesNotMatch(JSON.stringify(state), /"nextNumber":/)
   advance(500)
   await peer('move', { dx: -2, dz: 0, yaw: 0, run: true })
+  await peer.journal('readBoard', board, 400)
   await peer.journal('readBoard', read, 400)
-  advance(500)
-  await peer('move', { dx: 2, dz: 0, yaw: Math.PI / 2, run: true })
+  await peer.journal('saveBoard', save, 400)
+  advance(30_000)
+  await peer('move', { dx: 2, dz: 0, yaw: 0, run: true })
+  const { authors } = await peer.journal('readBoard', board)
+  assert.deepEqual(authors.map(a => a.id).sort(), [me.id, recipient.id].sort())
   assert.deepEqual((await peer.journal('readBoard', read)).map, save.map)
   advance(300_000)
   await peer.journal('readBoard', read, 400)
+  await host('reset')
+  const next = await host('start')
+  await approach(host)
+  await host.journal('readBoard', board, 409)
+  assert.deepEqual(await host.journal('readBoard', { ...board, started: next.game.started }), { authors: [] })
 })

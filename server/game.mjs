@@ -1,5 +1,5 @@
 import { generate, packedEffect, passage, tutorialWorld } from './world.mjs'
-import { distance, doorRattleSeconds, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
+import { canRecordBoard, distance, doorRattleSeconds, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
 import { emoteDuration, emotes } from '../public/emotes.mjs'
 import { meterPaint } from '../public/paint-budget.mjs'
 import { paintHit, paintPoint } from '../public/walls.mjs'
@@ -301,15 +301,23 @@ export class Game {
     records.set(page.id,page)
     this.records.set(board,records)
     board.entries=records.size
-    return records
   }
 
   record(p,board,input,now) {
+    requireRule(canRecordBoard(p.held),'분필을 손에 들어야 합니다.')
     const page={id:p.id,name:p.name,map:journalSnapshot(input)}
-    const pages=this.storePage(board,page)
+    this.storePage(board,page)
     if(p.past) this.storePage(this.layers[0].find(o=>o.id===board.id),page)
     this.nearbySound(p,board,now,'write')
-    return {authors:[...pages.values()].filter(entry=>entry.id!==p.id).map(({id,name})=>({id,name}))}
+    return {saved:true}
+  }
+
+  readBoard(board,authorId) {
+    const records=this.records.get(board)
+    if(authorId===undefined) return {authors:Array.from(records?.values()??[],({id,name})=>({id,name}))}
+    const page=records?.get(authorId)
+    requireRule(page,'이 칠판에 해당 기록이 없습니다.')
+    return {map:page.map}
   }
 
   act(id,a,now) {
@@ -394,12 +402,8 @@ export class Game {
     if(a.type==='push'&&kind.pushable) return this.push(p,item,now)
     let response
     if(a.type==='readBoard'&&item.kind==='board') {
-      const records=this.records.get(item)
-      const page=records?.get(a.authorId)
-      requireRule(records?.has(p.id)&&page&&page.id!==p.id,'이 칠판에 해당 기록이 없습니다.')
-      return {map:page.map}
-    }
-    if(a.type==='saveBoard'&&item.kind==='board') {
+      response=this.readBoard(item,a.authorId)
+    } else if(a.type==='saveBoard'&&item.kind==='board') {
       response=this.record(p,item,a.map,now)
     } else if(a.type==='drawer'&&item.kind==='cabinet') {
       this.change(p,item,{open:!item.open},now,item.open?'drawerClose':'drawerOpen')

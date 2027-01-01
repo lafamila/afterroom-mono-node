@@ -1,4 +1,4 @@
-import { clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
+import { canRecordBoard, clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
 import { createSprayer } from './spray.mjs'
 import { createRenderer } from './graphics/renderer.mjs'
 import { createJournal } from './journal.mjs'
@@ -280,7 +280,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     if (item.kind === 'cabinet') return item.open ? '닫기' : '열기'
     if (item.kind === 'spray' && camera.held?.id === item.id) return '분사'
     const kind = kinds[item.kind]
-    if (item.kind === 'board') return '탐사일지 기록'
+    if (item.kind === 'board') return '칠판 읽기'
     if (kind.writable) return '읽기'
     if (kind.switchable) return '전원'
     return ''
@@ -356,6 +356,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       const use = useLabel(found)
       if (use) actions.push(['E', use])
       const spec = kinds[found.kind]
+      if (found.kind === 'board' && canRecordBoard(camera.held)) actions.push(['F', '탐사일지 기록'])
       if (spec?.portable && !camera.held) actions.push(['F', '들기'])
       if (found.kind === 'cabinet' && found.open) {
         if (found.content && !camera.held) actions.push(['F', '꺼내기'])
@@ -642,7 +643,9 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       return
     }
     if (code === 'KeyF') {
-      if (item.kind === 'cabinet') {
+      if (item.kind === 'board') {
+        if (!canRecordBoard(camera.held)) return
+      } else if (item.kind === 'cabinet') {
         if (!item.open || !!item.content === !!camera.held) return
       } else if (!kind?.portable || camera.held) return
     }
@@ -653,7 +656,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       try {
         if (pending) await pending
         await flush()
-        if (game && !game.result) await sharing.interact(item, game.room.propSet)
+        if (game && !game.result) await sharing.interact(item, game.room.propSet, code === 'KeyF')
       } finally {
         transit = false
       }

@@ -5,7 +5,7 @@ const requestEnded = '공유 요청이 종료되었습니다.'
 export function createSharing({ $, audio, request, journal, active, showOverlay, open, close, toast }) {
   const banner = $('journal-request')
   const dialog = $('dialog')
-  let started, pending, agreed, live, board, busy = false, intent = 0
+  let started, myId, pending, agreed, live, board, busy = false, intent = 0
   const post = fields => request('/api/journal', { started, ...fields }, fields.type === 'close')
   const reading = () => dialog.open && $('journal') && !$('journal').classList.contains('jn-comparing')
 
@@ -64,6 +64,7 @@ export function createSharing({ $, audio, request, journal, active, showOverlay,
 
   function update(game, me) {
     started = game.started
+    myId = me
     const next = game.sharing
     if (board) {
       const item = game.objects.find(o => o.id === board.id)
@@ -135,8 +136,7 @@ export function createSharing({ $, audio, request, journal, active, showOverlay,
   }
 
   function chooseAuthor(authors, source) {
-    open('칠판', '<div id="board-records"><p role="status">내 탐사일지가 기록되었습니다.</p>' +
-      '<h3>남겨진 탐사일지</h3><div></div></div>')
+    open('칠판', '<div id="board-records"><h3>남겨진 탐사일지</h3><div></div></div>')
     const list = $('board-records').querySelector('div')
     async function read(peer) {
       const { map } = await post({ type:'readBoard', id:source.id, authorId:peer.id })
@@ -162,14 +162,21 @@ export function createSharing({ $, audio, request, journal, active, showOverlay,
     }
   }
 
-  async function interact(item, layer) {
+  async function interact(item, layer, record = false) {
     const match = started
     try {
       if (item.kind === 'board') {
-        const { authors } = await post({ type:'saveBoard', id:item.id, map:journal.data })
+        if (record) {
+          await post({ type:'saveBoard', id:item.id, map:journal.data })
+          if (started !== match) return
+          audio.play('write', 'board')
+          return toast('기록되었습니다.')
+        }
+        const { authors } = await post({ type:'readBoard', id:item.id })
         if (started !== match) return
-        audio.play('write', 'board')
-        if (!authors.length) return toast('기록되었습니다.')
+        if (!authors.length) return toast('아직 기록이 없습니다.')
+        const mine = authors.find(author => author.id === myId)
+        if (mine) mine.name = '내 기록'
         board = { id:item.id, layer }
         chooseAuthor(authors, board)
       } else {

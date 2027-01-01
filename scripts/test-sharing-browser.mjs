@@ -244,24 +244,47 @@ async function toBoard(page) {
   const game = await walkTo(page, 2, 0)
   const board = game.objects.find(o => o.kind === 'board')
   await orient(page, Math.atan2(board.x - game.me.x, game.me.z - board.z))
+  await hint(page, '칠판 읽기')
+  assert.doesNotMatch(await page.innerText('#hint'), /탐사일지 기록/)
+  assert.equal((await state(page)).game.me.bag[0], 'chalk')
+}
+
+async function saveBoard(page) {
   await hint(page, '탐사일지 기록')
+  if (page === peer) await page.tap('#hint [data-key=KeyF]')
+  else await page.keyboard.press('f')
+  await page.getByText('기록되었습니다.', { exact:true }).waitFor()
+  assert.equal((await state(page)).game.me.held.kind, 'chalk')
 }
 
 async function archive(third) {
   await toBoard(host)
+  await host.keyboard.press('f')
   await host.keyboard.press('e')
-  await host.getByText('기록되었습니다.', { exact:true }).waitFor()
+  await host.getByText('아직 기록이 없습니다.', { exact:true }).waitFor()
+  assert.ok(!journalRequests.some(r => r.type === 'saveBoard'))
+  await host.keyboard.press('1')
+  await saveBoard(host)
   await shot(host, 'board-first')
   await host.keyboard.press('m')
   await add(host, 'spray')
   await closeJournal(host)
   await toBoard(peer)
+  await shot(peer, 'read-only')
   await peer.tap('#hint [data-key=KeyE]')
-  await peer.locator('#board-records', { hasText:'기록되었습니다' }).waitFor()
-  await peer.tap('#board-records button')
+  await peer.getByRole('button', { name:'선우' }).tap()
   await roomCount(peer, 2, 2)
   assert.equal(await peer.innerText('#jn-source'), '칠판 기록')
   assert.equal(await peer.locator('.jn-cursor').count(), 0)
+  await closeJournal(peer)
+  assert.equal(journalRequests.filter(r => r.type === 'saveBoard').length, 1)
+  await peer.tap('#bag [data-slot="0"]')
+  await hint(peer, '탐사일지 기록')
+  await shot(peer, 'with-chalk')
+  await saveBoard(peer)
+  await peer.tap('#hint [data-key=KeyE]')
+  await peer.getByRole('button', { name:'선우' }).tap()
+  await roomCount(peer, 2, 2)
   await add(peer, 'cabinet')
   await roomCount(peer, 3, 2)
   await shot(peer, 'board-copy')
@@ -271,6 +294,7 @@ async function archive(third) {
   map.addObject(map.addRoom(0, 0), 'chair')
   await walkTo(third, 0, 0)
   const game = await walkTo(third, 2, 0)
+  await act(third, 'deploy', { slot:0 })
   const response = await third.request.post(base + '/api/journal', {
     headers:{ origin:base }, data:{ type:'saveBoard', id:'0-board', map:map.data, started:game.started },
   })
@@ -287,6 +311,7 @@ async function archive(third) {
   await shot(host, 'selected-author')
   assert.deepEqual(await personal(host), mine)
   await closeJournal(host)
+  await saveBoard(host)
   await peer.tap('#hint [data-key=KeyE]')
   await peer.getByRole('button', { name:'선우' }).tap()
   await roomCount(peer, 3, 3)
@@ -295,7 +320,9 @@ async function archive(third) {
   await peer.tap('#jn-zoom [data-action=fit]')
   await shot(peer, 'board-landscape')
   await closeJournal(peer)
-  console.log('Board autosave, frozen copies, resave and switching between authors passed.')
+  assert.equal(journalRequests.filter(r => r.type === 'saveBoard').length, 3)
+  assert.ok(journalRequests.filter(r => r.type === 'readBoard').every(r => !('map' in r)))
+  console.log('Read without publishing, chalk-only saves, frozen copies and author switching passed.')
 }
 
 try {
@@ -313,6 +340,10 @@ try {
   await act(host, 'settings', { seed:'rewards/239', minutes:10, count:5 })
   await act(peer, 'join', { code:lobby.code })
   await act(third, 'join', { code:lobby.code })
+  for (const page of [host, peer, third]) {
+    await act(page, 'buy', { kind:'chalk' })
+    await act(page, 'loadout', { items:['chalk'] })
+  }
   await act(host, 'start')
   // The third player initially stands beside the two testers. Step back.
   await walkTo(third, .62, 3.4)

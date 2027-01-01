@@ -207,7 +207,7 @@ test('two paths converge on opposite eras, with one-way object and message updat
   assert.deepEqual(g.view(future.id,now+1200).events,[])
 })
 
-test('a board saves one journal per author without chalk and rejects legacy text interactions',()=>{
+test('a board requires chalk in hand for every write, including replacing an existing page',()=>{
   const g=game(), [a,b]=g.players
   const board=approach(g,a,'board')
   const journal=createMap()
@@ -216,25 +216,31 @@ test('a board saves one journal per author without chalk and rejects legacy text
   assert.equal(count(b)??0,0)
   assert.throws(()=>g.act(a.id,{type:'read',id:board},now))
   assert.throws(()=>g.act(a.id,{type:'write',id:board,text:'라디오를 켜세요'},now))
-  assert.deepEqual(save(a),{authors:[]})
-  journal.addRoom(0,0)
-  assert.deepEqual(save(a),{authors:[]})
-  assert.equal(count(b),1)
+  assert.throws(()=>save(a),/분필/)
 
   const chalk=g.world.origins.find(o=>o.kind==='chalk')
   a.room=chalk.room
   pickup(g,a,'chalk')
   a.room=0
+  approach(g,a,'board')
+  save(a)
+  journal.addRoom(0,0)
+  save(a)
+  assert.equal(count(b),1)
+  assert.equal(a.held.id,chalk.id)
   Object.assign(a,{x:0,z:1.22,yaw:0})
   g.act(a.id,{type:'drop'},now)
   Object.assign(b,{x:0,z:1.22,yaw:0})
   g.act(b.id,{type:'pickup',id:chalk.id},now)
   approach(g,b,'board')
   assert.throws(()=>g.act(b.id,{type:'write',id:board,text:'B'},now))
-  assert.deepEqual(save(b),{authors:[members[0]]})
+  assert.deepEqual(g.act(b.id,{type:'readBoard',id:board},now).authors,[members[0]])
+  save(b)
   assert.equal(b.held.id,chalk.id)
   approach(g,a,'board')
-  assert.deepEqual(save(a),{authors:[members[1]]})
+  journal.addRoom(120,0)
+  assert.throws(()=>save(a),/분필/)
+  assert.equal(g.act(a.id,{type:'readBoard',id:board,authorId:a.id},now).map.rooms.length,1)
   assert.equal(count(a),2)
   assert.equal(count(b),2)
 })

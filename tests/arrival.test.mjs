@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createMap } from '../public/journal-map.mjs'
 import { distance, fits, kinds, reachable } from '../public/rules.mjs'
 import { Game } from '../server/game.mjs'
 
@@ -19,7 +18,7 @@ function approach(p, item) {
 
 function use(g, p, item, type, now = start) {
   approach(p, item)
-  g.act(p.id, { type, id: item.id, map: type === 'saveBoard' ? createMap().data : undefined }, now)
+  g.act(p.id, { type, id: item.id }, now)
 }
 
 function phone(g, p, now = start) {
@@ -56,7 +55,7 @@ test('six players spawn in the original formation, then enter every room beside 
         if (gate.type === 'wait') now += gate.delay
         else {
           const item = g.objects(leader).find(o => o.id === gate.item)
-          const action = item.kind === 'cabinet' ? 'drawer' : item.kind === 'board' ? 'saveBoard' : 'toggle'
+          const action = item.kind === 'cabinet' ? 'drawer' : item.kind === 'board' ? 'readBoard' : 'toggle'
           use(g, leader, item, action, now)
         }
       }
