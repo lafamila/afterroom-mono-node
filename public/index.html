@@ -14,6 +14,8 @@
     <link rel="stylesheet" href="/journal.css" />
     <link rel="stylesheet" href="/journal-sharing.css" />
     <link rel="stylesheet" href="/tutorial-help.css" />
+    <link rel="stylesheet" href="/pixel/style.css" />
+    <link rel="stylesheet" href="/pixel/paint.css" />
   </head>
   <body>
     <div id="shell">
@@ -37,7 +39,10 @@
           <button id="join" class="secondary"></button>
           <button id="shop" class="secondary"></button>
         </div>
-        <button id="tutorial"></button>
+        <div class="practice-modes">
+          <button id="tutorial"></button>
+          <button id="pixel-tutorial" hidden><i class="pixel-mark" aria-hidden="true"></i>도트 튜토리얼</button>
+        </div>
       </main>
       <main id="lobby" hidden>
         <div class="tag"><i></i>대기실</div>
@@ -79,6 +84,11 @@
                   <option value="60">60분</option>
                 </select></label
               >
+              <label id="pixel-choice" hidden>
+                <input id="pixel-setting" type="checkbox" />
+                <i class="pixel-mark" aria-hidden="true"></i>도트 탐사
+                <small>이벤트</small>
+              </label>
             </form>
           </section>
         </div>
@@ -90,6 +100,7 @@
     </div>
     <div id="play" hidden>
       <canvas id="view" tabindex="0" aria-label="1인칭 탐사"></canvas>
+      <canvas id="pixel-view" aria-label="탑뷰 도트 탐사" tabindex="0" hidden></canvas>
       <div id="shade"></div>
       <b id="room" hidden>EXIT</b>
       <div id="progress"></div>
@@ -104,6 +115,12 @@
         <button id="request-close"><kbd>N</kbd><span></span></button>
       </div>
       <div id="held"></div>
+      <button id="pixel-hand" type="button" hidden><canvas width="36" height="36"></canvas><span></span></button>
+      <div id="pixel-keys" hidden>
+        <span><kbd>WASD</kbd> 이동</span><span><kbd>Shift</kbd> 달리기</span>
+        <span><kbd>E</kbd> 조사</span><span><kbd>M</kbd> 탐사일지</span>
+        <span><kbd>V</kbd> 표현</span><span><kbd>Enter</kbd> 채팅</span><span><kbd>Esc</kbd> 메뉴</span>
+      </div>
       <div id="chats" aria-live="polite"></div>
       <form id="chat" hidden>
         <input

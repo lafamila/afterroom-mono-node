@@ -5,7 +5,7 @@
 - **Auth**: serviceKey `afterroom`
 
 ## 워크스페이스 대원칙
-../CLAUDE.md 를 따른다. Node 24, 브라우저 WebGL2. 테스트는 npm test.
+../CLAUDE.md 를 따른다. Node 24, 브라우저 WebGL2 및 Canvas 2D. 테스트는 npm test.
 
 ## 인증 결정표
 | 항목 | 결정 |
@@ -35,6 +35,12 @@ public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성
 화면은 방의 `propSet`으로 두 소품 세트 중 하나를 선택한다. 바닥, 서랍 안, 손에 들고 있는 물건 모두 같은 기준을 적용한다. 튜토리얼 도움말의 아이템 탭은 두 세트를 같은 시점에서 미리 렌더링한 `public/guide-items/`의 사진을 사용한다. Blender MCP 재생성 방법은 [모델링 문서](modeling/README.md)를 따른다.
 
 튜토리얼의 도움말은 처음 입장할 때 자동으로 열린다. `public/tutorial-help.mjs`는 중복 표시를 막기 위해 현재 연습 식별자를 sessionStorage에, 자동 표시를 끈 설정은 사용자별로 localStorage에 둔다. 도움말을 닫아도 연습 메뉴에서 다시 볼 수 있다. PC와 터치 탭, 사진과 설정 저장, 일반 경기의 비노출을 `npm run test:help`로 검증한다.
+
+## 도트 탐사
+
+`server/http.mjs`가 이벤트 정책 및 방장 선택을 검증하고 `server/game.mjs`가 현재 방의 `room.pixel`만 판정한다. `AFTERROOM_PIXEL_EVENT` 기본값은 `optional`이며 `on`과 `off`도 지원한다. `AFTERROOM_PIXEL_ROOMS`는 도트 표시를 강제할 방 ID 목록이다. 서버가 정한 다른 방의 모드와 경로를 사용자에게 미리 노출하지 않는다.
+
+`public/play.mjs`는 단일 이동·상호작용·음향·네트워크 처리를 사용하고 방마다 3D와 `public/pixel/scene.mjs`의 2D 렌더러를 전환한다. 2D 전용 경기에서 WebGL을 초기화하지 않는다. 대화창은 `pixel/talk.mjs`, 스프레이는 `pixel/paint.mjs`와 공용 `spray.mjs`가 담당한다. `npm run test:pixel`, `npm run test:pixel-paint`, `npm run test:pixel-render`로 전환, 입력, 표면 좌표, 화면과 저장 상태를 확인한다.
 
 ## 게임 저장
 개인 탐사일지(`public/journal.mjs`)는 본인이 그린 도식과 화면 위치만 같은 탭의 sessionStorage에 기록한다. 사용자 ID, 방 코드와 게임 시작 시각으로 경기를 구분한다. 일반 경기의 실제 방·시드·조건으로 지도를 자동 작성하지 않는다. 메모용 소품 `notebook`은 게임 안에서 글을 남기는 별개 물건이다.

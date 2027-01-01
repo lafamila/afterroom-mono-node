@@ -7,6 +7,7 @@ const $ = (id) => document.getElementById(id)
 const input = (id) => /** @type {HTMLInputElement} */ ($(id))
 const button = (id) => /** @type {HTMLButtonElement} */ ($(id))
 const controls = { seed: input('seed'), count: input('count'), minutes: document.querySelector('select') }
+const pixelSetting = input('pixel-setting')
 const output = document.querySelector('output')
 const paths = {
   sound: 'M11 4 5 9H2v6h3l6 5z M15 8q4 4 0 8 M18 5q7 7 0 14',
@@ -151,6 +152,10 @@ function render(next) {
   if (prev?.game) play.stop()
   $('home').hidden = !!l
   $('lobby').hidden = !l
+  $('pixel-tutorial').hidden = next.pixelEvent !== 'optional'
+  $('pixel-choice').hidden = next.pixelEvent === 'off'
+  if (prev?.pixelEvent !== next.pixelEvent)
+    $('tutorial').innerHTML = icon('book') + (next.pixelEvent === 'on' ? '도트 튜토리얼' : 'Tutorial')
   $('profile').innerHTML = icon('user') + '<span>' + escape(me.role === 'guest' && !l ? '로그인' : me.name) + '</span>'
   button('profile').disabled = !!l
   $('connection').textContent = '서버 연결됨'
@@ -161,6 +166,8 @@ function render(next) {
   if (invites.length > (prev?.invites.length || 0)) audio.play('invite')
   if (!l) return
   const host = me.id === l.host
+  pixelSetting.disabled = !host || next.pixelEvent !== 'optional'
+  if (!host || changed || prev?.lobby?.host !== l.host) pixelSetting.checked = !!l.settings.pixel
   $('code').textContent = l.code
   $('total').textContent = l.players.length + ' / 6'
   $('members').innerHTML = l.players
@@ -189,6 +196,7 @@ function render(next) {
 }
 
 $('tutorial').onclick = () => send('tutorial')
+$('pixel-tutorial').onclick = () => send('tutorial', { pixel:true })
 $('brand').onclick = () => (state?.lobby ? send('leave') : close())
 $('create').onclick = () => send('create')
 $('leave').onclick = () => send('leave')
@@ -278,12 +286,18 @@ $('invites').onclick = () => {
         close()
     }
 }
+let pendingSettings
 function settings() {
   const { seed, count, minutes } = controls
-  const saved = state.lobby.settings
-  if (seed.value === saved.seed && +count.value === saved.count && +minutes.value === saved.minutes)
-    return state
-  return send('settings', { seed: seed.value, count: +count.value, minutes: +minutes.value })
+  const draft = { seed:seed.value, count:+count.value, minutes:+minutes.value, pixel:pixelSetting.checked }
+  // A quick on → off must compare against the write already in the queue.
+  const last = pendingSettings?.code === state.lobby.code ? pendingSettings : null
+  const saved = last?.draft ?? state.lobby.settings
+  if (Object.keys(draft).every(field => draft[field] === saved[field])) return last?.work ?? state
+  const work = send('settings', draft)
+  pendingSettings = { code:state.lobby.code, draft, work }
+  work.finally(() => { if (pendingSettings?.work === work) pendingSettings = null })
+  return work
 }
 $('settings').onchange = settings
 $('settings').onsubmit = (e) => {

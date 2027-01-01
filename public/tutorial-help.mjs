@@ -1,4 +1,5 @@
 import { kinds } from './rules.mjs'
+import { drawProp, propBounds } from './pixel/props.mjs'
 
 const itemNotes = {
   chalk: '분필을 손에 들면 칠판에 내 탐사일지의 현재 상태를 기록할 수 있습니다. 동료들을 위해 탐사일지를 공유하세요.',
@@ -54,8 +55,32 @@ const mobile = [
   ['두 손가락 탭', '게임 화면에서 메뉴를 열고 도움말을 다시 봅니다.'],
 ]
 
-function controls(touch) {
-  const rows = (touch ? mobile : desktop).map(([action, explanation]) => {
+const pixelKeys = [
+  ['W A S D', '방향키로도 이동 · 바라보기'],
+  ['Shift', '이동하면서 달리기'],
+  ['E', '눈앞의 대상 조사 · 선택'],
+  ['Space', '조사 · 선택 · 밀기 중지'],
+  ['↑ ↓', '대화 중 행동 선택'],
+  ['R', '손에 든 물건 사용 · 스프레이 그리기'],
+  ['Q', '손에 든 물건 내려놓기'],
+  ['M', '탐사일지 열기 · 닫기'],
+  ['V', '감정표현 선택'],
+  ['Enter', '채팅 열기 · 전송'],
+  ['Y N', '일지 공유 수락 · 거절'],
+  ['Esc', '메뉴 열기 · 대화 종료'],
+]
+const pixelTouch = [
+  ['왼쪽 스틱', '이동 방향을 바라봅니다. 끝까지 밀면 달립니다.'],
+  ['조사', '대상 앞에서 조사를 누르거나 가까운 물건을 직접 탭하세요.'],
+  ['행동 선택', '아래 대화창에서 동작을 고릅니다. 가구를 밀다가 멈추려면 밀기 중지를 누르세요.'],
+  ['소지품', '왼쪽 위에 표시된 물건을 탭해 사용하세요.'],
+  ['스프레이', '그리기를 선택하고 벽이나 바닥에 손가락으로 그리세요.'],
+  ...mobile.slice(-3),
+]
+
+function controls(touch, pixel) {
+  const bindings = pixel ? (touch ? pixelTouch : pixelKeys) : (touch ? mobile : desktop)
+  const rows = bindings.map(([action, explanation]) => {
     const label = touch ? action : action.split(' ').map(key => '<kbd>' + key + '</kbd>').join('')
     return `<div><dt>${label}</dt><dd>${explanation}</dd></div>`
   })
@@ -79,22 +104,41 @@ export function firstVisit(player, lobby, started) {
   return !skipped(player)
 }
 
-function itemList() {
+function itemList(pixel) {
+  function photo(kind, name, past) {
+    const era = past ? 'past' : 'current'
+    const label = past ? '과거' : '현재'
+    const art = pixel
+      ? `<canvas data-era="${era}" width="80" height="64" role="img" aria-label="${label} ${name}"></canvas>`
+      : `<img data-era="${era}" src="/guide-items/${past ? 'past/' : ''}${kind}.png" alt="${label} ${name}" width="320" height="240">`
+    return `<figure>${art}<figcaption>${label}</figcaption></figure>`
+  }
   const rows = Object.entries(kinds).map(([kind, item]) => `
     <li data-guide-item="${kind}">
       <div><b>${item.name}</b><p>${itemNotes[kind]}</p></div>
-      <figure><img data-era="current" src="/guide-items/${kind}.png" alt="현재 ${item.name}" width="320" height="240">
-        <figcaption>현재</figcaption></figure>
-      <figure><img data-era="past" src="/guide-items/past/${kind}.png" alt="과거 ${item.name}" width="320" height="240">
-        <figcaption>과거</figcaption></figure>
+      ${photo(kind,item.name,false)}${photo(kind,item.name,true)}
     </li>`)
   return '<ul class="help-items">' + rows.join('') + '</ul>'
 }
 
-export function showTutorialHelp({ $, open, close, player, touch, initial }) {
+function drawPixelItems(list) {
+  const atlas = new Image()
+  atlas.onload = () => {
+    for (const canvas of list.querySelectorAll('canvas')) {
+      const item = { kind: canvas.closest('li').dataset.guideItem }
+      const dim = propBounds(item)
+      const scale = Math.min(3, Math.floor(58 / dim.height))
+      drawProp(canvas.getContext('2d'), atlas, item, canvas.dataset.era === 'past', 40,
+        32 + (dim.height / 2 - dim.below) * scale, scale)
+    }
+  }
+  atlas.src = '/pixel/props.png'
+}
+
+export function showTutorialHelp({ $, open, close, player, touch, initial, pixel = false }) {
   const tabs = [['basics', '탐사 방법'], ['items', '아이템 <small>' + Object.keys(kinds).length + '종</small>'], ['controls', '조작법']]
-  const pages = { basics, items:'', controls:controls(touch) }
-  open('탐사 도움말', `<div id="tutorial-help">
+  const pages = { basics, items:'', controls:controls(touch, pixel) }
+  open(pixel ? '도트 탐사 도움말' : '탐사 도움말', `<div id="tutorial-help">
     <div class="help-cover"><img src="/mark.svg" alt=""><div id="help-title"></div></div>
     <div class="help-tabs" role="tablist" aria-label="도움말">
       ${tabs.map(([id, label]) => `<button id="help-tab-${id}" role="tab" data-help-tab="${id}" aria-controls="help-${id}">${label}</button>`).join('')}
@@ -121,8 +165,10 @@ export function showTutorialHelp({ $, open, close, player, touch, initial }) {
   $('help-start').onclick = close
   const buttons = [...$('tutorial-help').querySelectorAll('[role=tab]')]
   function select(active) {
-    if (active.dataset.helpTab === 'items' && !$('help-items').childElementCount)
-      $('help-items').innerHTML = itemList()
+    if (active.dataset.helpTab === 'items' && !$('help-items').childElementCount) {
+      $('help-items').innerHTML = itemList(pixel)
+      if (pixel) drawPixelItems($('help-items'))
+    }
     for (const button of buttons) {
       const selected = button === active
       button.setAttribute('aria-selected', String(selected))

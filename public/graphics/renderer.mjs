@@ -99,13 +99,16 @@ export function createRenderer(initial, { replace, status }) {
       active = true
       retryUsed = false
       if (lost) restart()
+      else if (current) status('ready')
       else void load()
     },
     restart,
     failed,
-    stop() {
+    stop(keepScene = false) {
       active = false
-      discard()
+      // A room switch can reuse the uploaded meshes. We still abort partial
+      // loads and release the drawing buffer. Context loss invalidates both.
+      if (!keepScene || !current) discard()
       canvas.width = 300
       canvas.height = 150
       status('idle')

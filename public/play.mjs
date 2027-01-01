@@ -6,6 +6,10 @@ import { createSharing } from './journal-sharing.mjs'
 import { firstVisit, showTutorialHelp } from './tutorial-help.mjs'
 import { emoteDuration, emotes } from './emotes.mjs'
 import { deadlineEffects } from './graphics/deadline.mjs'
+import { faceTarget, pixelMotion } from './pixel/field.mjs'
+import { createPixelScene } from './pixel/scene.mjs'
+import { createPixelPaint } from './pixel/paint.mjs'
+import { createTalk } from './pixel/talk.mjs'
 
 const isExplorer = item => !item.kind && 'name' in item
 
@@ -22,6 +26,11 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const keys = new Set()
   const camera = { x: 0, z: 0, y: 1.59, yaw: 0, pitch: 0, held: null, warning: 0, roll: 0, emote: null, preview: null }
+  const overhead = $('pixel-view')
+  const pixelScene = createPixelScene(overhead, pixelFailure)
+  const paint = createPixelPaint({ $, open, close, audio, toast, send })
+  const talk = createTalk({ $, open, close, portrait:pixelScene.portrait, choices, select:interact })
+  let pixel = false, pushId, handIcon
   let spray = createSprayer(canvas, camera, audio, send)
   let aiming = false
   /** @type {'mouse'|'key'|'touch'|null} */
@@ -85,19 +94,58 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       $('graphics-retry').hidden = phase !== 'failed'
     },
   })
-  $('graphics-retry').onclick = renderer.restart
+  function pixelFailure(error) {
+    console.warn('Afterroom pixel scene:', error.message)
+    pixelScene.stop()
+    clear()
+    if (dialog.open) close()
+    graphics.hidden = false
+    $('graphics-message').textContent = '도트 화면을 불러오지 못했습니다.'
+    $('graphics-retry').hidden = false
+  }
+  $('graphics-retry').onclick = () => {
+    if (!pixel) return renderer.restart()
+    graphics.hidden = true
+    pixelScene.start()
+  }
   $('graphics-leave').onclick = () => send('leave')
   function clear() {
     endStroke()
     pushing = false
+    pushId = null
     keys.clear()
     stickX = stickY = 0
     stick = drag = null
     $('stick').firstElementChild.style.transform = ''
   }
   window.addEventListener('blur', clear)
+  function switchView(next) {
+    pixel = next
+    document.body.classList.toggle('pixel-mode', pixel)
+    $('pixel-keys').hidden = !pixel
+    $('pixel-hand').hidden = true
+    handIcon = null
+    canvas.hidden = pixel
+    if (pixel) {
+      resumeLook = false
+      document.exitPointerLock?.()
+      renderer.stop(true)
+      pixelScene.start()
+    } else {
+      pixelScene.stop(true)
+      paint.discard()
+      renderer.start()
+    }
+  }
+
   function stop() {
     cancelAnimationFrame(frame)
+    pixelScene.stop()
+    paint.discard()
+    spray.discard()
+    document.body.classList.remove('pixel-mode')
+    $('pixel-keys').hidden = $('pixel-hand').hidden = true
+    pixel = canvas.hidden = false
     sharing.stop()
     journal.stop()
     renderer.stop()
@@ -117,13 +165,19 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     lobby = state.lobby
     offset = state.now - Date.now()
     const fresh = game?.started !== g.started
+    const switching = fresh || !!g.room.pixel !== pixel
     const jumped = !fresh && game.me.jumps !== g.me.jumps
-    if (fresh || jumped || game.room.id !== g.room.id) {
+    if (switching || jumped || game.room.id !== g.room.id || game.room.propSet !== g.room.propSet) {
+      // A second tab may have already moved us. Don't flush into a new room or era.
+      spray.discard()
       Object.assign(camera, g.me, { pitch: 0 })
       dx = dz = 0
+      turn = ran = false
       target = null
       promptActions('hint', [])
       clear()
+      if (dialog.open && ($('pixel-talk') || $('pixel-paint'))) close()
+      if (switching) switchView(!!g.room.pixel)
       if (fresh) {
         cancelAnimationFrame(frame)
         sharing.stop()
@@ -131,7 +185,6 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
         journal.start(myId, lobby.code, g.started)
         chat.hidden = true
         eventId = 0
-        renderer.start()
         last = performance.now()
         frame = requestAnimationFrame(draw)
       }
@@ -154,28 +207,33 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
         memo.dataset.text = original.text
       }
     }
-    if (fresh || game.me.held?.id !== g.me.held?.id) setAim(g.me.held?.kind === 'spray')
+    if (switching || game.me.held?.id !== g.me.held?.id) setAim(!pixel && g.me.held?.kind === 'spray')
     if (drawing && g.me.held?.remaining === 0) endStroke()
     camera.held = g.me.held
     const emote = g.me.emote
-    if (camera.emote?.startedAt !== emote?.startedAt || fresh) {
+    if (camera.emote?.startedAt !== emote?.startedAt || switching) {
       camera.emote = emote
       const choice = emotes.find(e => e.kind === emote?.kind)
-      $('my-emote').hidden = !choice
+      $('my-emote').hidden = pixel || !choice
       if (choice) {
         $('emote-label').innerHTML = glyph(choice) + choice.label
         $('my-emote').style.setProperty('--signal', choice.color)
       }
-      camera.preview = choice ? $('emote-preview') : null
+      camera.preview = !pixel && choice ? $('emote-preview') : null
       $('touchEmote').disabled = !!choice
       if (dialog.open && $('emote-picker')) setEmoteAvailability()
     }
     game = g
+    if (pixel) {
+      paint.update(g, camera)
+      if (!g.result) talk.refresh(g)
+      $('pixel-hand').hidden = !camera.held
+    }
     if (!g.result) sharing.update(g, myId)
     if (fresh && g.tutorial && !g.result && firstVisit(myId, lobby.code, g.started)) {
-      resumeLook = !touch.matches
+      resumeLook = !pixel && !touch.matches
       help(true)
-    } else if (fresh && !touch.matches && navigator.userActivation?.isActive && document.hasFocus()) lockMouse()
+    } else if (switching && !pixel && !touch.matches && navigator.userActivation?.isActive && document.hasFocus()) lockMouse()
     if (jumped) {
       if ($('contacts') && dialog.open) close()
       audio.play('invite')
@@ -186,15 +244,16 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     if (dialog.open && $('contacts') && !g.result) refreshContacts()
     $('room').hidden = !g.room.goal
     $('practice').hidden = !g.tutorial || g.room.goal
-    $('practice').textContent = touch.matches
+    $('practice').textContent = pixel ? '연습실' : touch.matches
       ? 'Tutorial · 물건을 탭해 보세요. 두 손가락으로 메뉴 열기'
       : 'Tutorial · 물건을 살펴보고 문을 지나세요.'
     $('pool').hidden = !g.coins
     $('pool').textContent = '팀 ' + g.coins + ' 코인'
     const bag = g.me.bag
-    const signature = bag.join(',') + '/' + !!camera.held
+    const signature = [bag.join(','), !!camera.held, pixel, g.room.propSet].join('/')
     if ($('bag').dataset.slots !== signature) {
       $('bag').dataset.slots = signature
+      delete $('bag').dataset.drawn
       $('bag').innerHTML = bag
         .map((kind, i) =>
           kind
@@ -206,16 +265,15 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
               kinds[kind].name +
               ' 꺼내기"><b>' +
               (i + 1) +
-              '</b><img alt="" src="/shop-art/' +
-              kind +
-              '.svg"></button>'
+              '</b>' + (pixel ? '<canvas width="34" height="34"></canvas>' :
+                '<img alt="" src="/shop-art/' + kind + '.svg">') + '</button>'
             : '',
         )
         .join('')
     }
     $('drop').hidden = !camera.held
     const heldActions = []
-    if (camera.held && !touch.matches) {
+    if (camera.held && !touch.matches && !pixel) {
       const label = useLabel(camera.held)
       if (label) heldActions.push([camera.held.kind === 'spray' ? '좌클릭 / R' : 'R', label])
       heldActions.push(['Q', '내려놓기'])
@@ -229,8 +287,9 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     for (const e of g.events)
       if (e.id > eventId) {
         eventId = e.id
-        if (e.event === 'locked' && !renderer.scene?.tryLockedDoor(g.room, e.doorId)) continue
-        const pan = ((e.x - camera.x) * Math.cos(camera.yaw) + (e.z - camera.z) * Math.sin(camera.yaw)) / 5
+        if (e.event === 'locked' && !(pixel ? pixelScene : renderer.scene)?.tryLockedDoor(g.room, e.doorId)) continue
+        const yaw = pixel ? 0 : camera.yaw
+        const pan = ((e.x - camera.x) * Math.cos(yaw) + (e.z - camera.z) * Math.sin(yaw)) / 5
         audio.play(e.event, e.kind, clamp(pan, -1, 1), Math.min(1, 2 / (1 + distance(e, camera))))
       }
     if (finish) {
@@ -282,7 +341,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     if (item.kind === 'mobile') return !camera.held || camera.held.id === item.id ? '사용하기' : ''
     if (item.kind === 'phone') return item.ringing ? '전화 받기' : ''
     if (item.kind === 'cabinet') return item.open ? '닫기' : '열기'
-    if (item.kind === 'spray' && camera.held?.id === item.id) return '분사'
+    if (item.kind === 'spray' && camera.held?.id === item.id) return pixel ? '그리기' : '분사'
     const kind = kinds[item.kind]
     if (item.kind === 'board') return '칠판 읽기'
     if (kind.writable) return '읽기'
@@ -293,12 +352,12 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
   // Only fixed input bindings and action labels are rendered here.
   function promptActions(id, actions) {
     const el = $(id)
-    const signature = (touch.matches ? 'touch' : 'keys') + actions.join()
+    const signature = (touch.matches ? 'touch' : 'keys') + (pixel ? 'dot' : '') + actions.join()
     if (el.dataset.prompt === signature) return
     el.dataset.prompt = signature
     el.innerHTML = actions
       .map(([key, label]) =>
-        touch.matches
+        touch.matches || pixel
           ? '<button data-key="Key' + key + '">' + label + '</button>'
           : '<span><kbd>' + key + '</kbd>' + label + '</span>',
       )
@@ -334,6 +393,12 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
   }
 
   function focus() {
+    if (pixel) {
+      target = faceTarget(game, camera)
+      if (pushId && (target?.id !== pushId || distance(camera,target) > kinds[target.kind].radius + 1)) pushId = null
+      promptActions('hint', target ? [['E', pushId ? '밀기 중지' : isExplorer(target) ? '말 걸기' : '조사']] : [])
+      return
+    }
     let best = Infinity,
       found
     for (const item of [...game.objects, ...game.room.doors, ...game.players]) {
@@ -355,10 +420,15 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       }
     }
     target = found
+    promptActions('hint', choices(found, false))
+  }
+
+  function choices(found, inHand) {
     const actions = []
     if (found) {
       const use = useLabel(found)
-      if (use) actions.push(['E', use])
+      if (use) actions.push([inHand ? 'R' : 'E', use])
+      if (inHand) return [...actions, ['Q', '내려놓기']]
       const spec = kinds[found.kind]
       if (found.kind === 'board' && canRecordBoard(camera.held)) actions.push(['F', '탐사일지 기록'])
       if (spec?.portable && !camera.held) actions.push(['F', '들기'])
@@ -368,7 +438,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       }
       if (spec?.pushable && distance(camera, found) <= spec.radius + 1) actions.push(['G', '밀기'])
     }
-    promptActions('hint', actions)
+    return actions
   }
 
   async function flush() {
@@ -391,7 +461,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     try {
       if (pending) await pending
       await flush()
-      if (!active() || target?.id !== item.id || !(pushing || keys.has('KeyG'))) return
+      if (!active() || target?.id !== item.id || !(pushing || pushId || keys.has('KeyG'))) return
       const dir = (item.x - camera.x) * Math.sin(camera.yaw) - (item.z - camera.z) * Math.cos(camera.yaw)
       if (dir > 0.65 * distance(camera, item)) await send('push', { id: item.id })
     } finally {
@@ -404,16 +474,22 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     frame = requestAnimationFrame(draw)
     const dt = Math.min(0.08, (time - last) / 1000)
     last = time
-    if (active() && renderer.scene) {
+    if (active() && (pixel ? pixelScene.ready : renderer.scene)) {
       const horizontal = +keys.has('ArrowRight') - +keys.has('ArrowLeft')
       const vertical = +keys.has('ArrowUp') - +keys.has('ArrowDown')
-      if (horizontal || vertical) look(horizontal * dt * 2.25, vertical * dt * 1.6)
+      if (!pixel && (horizontal || vertical)) look(horizontal * dt * 2.25, vertical * dt * 1.6)
       const forward = +keys.has('KeyW') - +keys.has('KeyS') - stickY
       const side = +keys.has('KeyD') - +keys.has('KeyA') + stickX
       const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(stickX, stickY) > 0.88
-      const step = (dt * speed(run)) / Math.max(1, Math.hypot(forward, side))
       const c = Math.cos(camera.yaw),
         s = Math.sin(camera.yaw)
+      const motion = pixel ? pixelMotion(keys, stickX, stickY) :
+        { x:forward * s + side * c, z:side * s - forward * c, yaw:null }
+      if (motion.yaw !== null && motion.yaw !== camera.yaw) {
+        camera.yaw = motion.yaw
+        turn = true
+      }
+      const step = (dt * speed(run)) / Math.max(1, Math.hypot(motion.x, motion.z))
       const x = camera.x,
         z = camera.z
       if (Math.hypot(dx, dz) < 1.4)
@@ -421,8 +497,8 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
           game.room,
           game.objects,
           camera,
-          (forward * s + side * c) * step,
-          (side * s - forward * c) * step,
+          motion.x * step,
+          motion.z * step,
         )
       const length = Math.hypot(camera.x - x, camera.z - z)
       if (length && run) ran = true
@@ -439,7 +515,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       focus()
       if (
         !pushBusy &&
-        (pushing || keys.has('KeyG')) &&
+        (pushing || pushId || keys.has('KeyG')) &&
         target &&
         kinds[target.kind]?.pushable &&
         time >= pushDue &&
@@ -462,8 +538,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     const progress = game.tutorial ? '' : displayTime + '　탈출 ' + game.reached + '/' + lobby.players.length
     if ($('progress').textContent !== progress) $('progress').textContent = progress
     for (const el of $('chats').children) if (+el.dataset.until <= now) el.hidden = true
-    const scene = renderer.scene
-    if (scene) {
+    if (pixel ? pixelScene.ready : renderer.scene) {
       if (aiming && active()) {
         const inRange = spray.target(game, canvas.clientWidth / 2, canvas.clientHeight / 2)
         canvas.classList.toggle('in-range', !!inRange)
@@ -475,14 +550,28 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
         $('my-emote').hidden = life <= 0
       }
       // Limit work behind the paper. Keep the live timer and room sounds running.
-      if (!game.result) audio.ambience(game.room, game.objects, camera)
+      if (!game.result) audio.ambience(game.room, game.objects, pixel ? { ...camera, yaw:0 } : camera)
       if (dialog.open && ($('journal') || $('tutorial-help')) && !game.result) {
         if (game.deadline && $('jn-time') && $('jn-time').textContent !== displayTime) $('jn-time').textContent = displayTime
         if (time - lastScene < 500) return
       }
       lastScene = time
+      if (pixel) {
+        try {
+          if (camera.held) drawHandIcon(camera.held)
+          if (!$('bag').dataset.drawn) {
+            for (const slot of $('bag').querySelectorAll('button')) {
+              const kind = game.me.bag[slot.dataset.slot]
+              pixelScene.portrait(slot.querySelector('canvas'), { kind }, !!game.room.propSet)
+            }
+            $('bag').dataset.drawn = 'true'
+          }
+          pixelScene.draw(game,camera,lobby.players,myId,active() ? target : null,time,now,touch.matches,reduced.matches)
+        } catch (error) { pixelFailure(error) }
+        return
+      }
       try {
-        scene.draw(spray.preview(game.room), camera, game.objects, game.players, time / 1000, now)
+        renderer.scene.draw(spray.preview(game.room), camera, game.objects, game.players, time / 1000, now)
       } catch (error) {
         renderer.failed(error)
         return
@@ -491,7 +580,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
   }
 
   function help(initial = false) {
-    showTutorialHelp({ $, open, close, player:myId, touch:touch.matches, initial })
+    showTutorialHelp({ $, open, close, player:myId, touch:touch.matches, initial, pixel })
   }
 
   function pause() {
@@ -514,7 +603,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     resumeLook = false,
     overlayUnlock = false
   function lockMouse() {
-    if (!active() || document.pointerLockElement === canvas) return
+    if (pixel || !active() || document.pointerLockElement === canvas) return
     // An embedded browser may refuse pointer lock. Ordinary mouse motion
     // on the game canvas is available even without the lock.
     try {
@@ -528,7 +617,9 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
   document.addEventListener('pointerlockchange', () => {
     const wasCaptured = captured
     captured = document.pointerLockElement === canvas
-    if (captured) {
+    if (pixel) {
+      if (captured) document.exitPointerLock?.()
+    } else if (captured) {
       resumeLook = true
     } else if (wasCaptured && active()) {
       // A second key may close the overlay before the browser finishes unlocking.
@@ -638,18 +729,68 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       audio.play('toggleOn', 'mobile')
       await send('teleport', { id: item.id, targetId: button.dataset.peer })
       transit = false
+      if (!touch.matches) lockMouse()
     }
   }
 
-  async function interact(code) {
+  function drawHandIcon(item) {
+    const key = [item.id, item.on, item.remaining === 0, game.room.propSet].join(':')
+    if (handIcon === key) return
+    handIcon = key
+    const el = $('pixel-hand')
+    el.setAttribute('aria-label', kinds[item.kind].name + ' 사용')
+    el.querySelector('span').textContent = kinds[item.kind].name
+    pixelScene.portrait(el.querySelector('canvas'), item, !!game.room.propSet)
+  }
+
+  async function inspect(code, explicit = null) {
+    if (!active() || !pixelScene.ready) return
+    if (pushId) {
+      pushId = null
+      return
+    }
+    const held = code === 'KeyR'
+    const item = explicit ?? (held ? camera.held : faceTarget(game, camera))
+    if (!item) return toast(held ? '손에 든 물건이 없다.' : '눈앞에 잡히는 것이 없다.')
+    clear()
+    if (!held) {
+      camera.yaw = Math.atan2(item.x - camera.x, camera.z - item.z)
+      turn = true
+      target = item
+    }
+    transit = true
+    try {
+      if (pending) await pending
+      await flush()
+    } finally {
+      transit = false
+    }
+    if (pixel && active()) talk.show(game, item, held, code)
+  }
+
+  async function interact(code, selected = null) {
     if (!active()) return
     if (code === 'Enter') return beginChat()
     if (code === 'Escape') return pause()
-    const item = code === 'KeyR' || code === 'KeyQ' ? camera.held : target
+    if (pixel && !selected && code !== 'KeyQ') return inspect(code)
+    const item = selected ?? (code === 'KeyR' || code === 'KeyQ' ? camera.held : target)
     if (!item) return toast('대상에 가까이 다가가세요.')
     const kind = kinds[item.kind]
     endStroke()
+    if (pixel && code === 'KeyG') {
+      pushId = item.id
+      target = item
+      pushDue = performance.now() + 145
+      return push(item)
+    }
     if (code === 'KeyR' && item.kind === 'spray') {
+      if (pixel) {
+        if (item.remaining === 0) {
+          audio.play('empty', 'spray')
+          return toast('딸깍. 스프레이가 비었다.')
+        }
+        return showOverlay(() => paint.show(game, camera))
+      }
       beginSpray('key')
       return
     }
@@ -674,8 +815,9 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       return
     }
     if (item.locked) {
-      if (!renderer.scene?.tryLockedDoor(game.room, item.id)) return
+      if (!(pixel ? pixelScene : renderer.scene)?.tryLockedDoor(game.room, item.id)) return
       audio.play('locked')
+      if (pixel) toast('철컥. 문이 열리지 않는다.')
       if (game.players.length) {
         if (pending) await pending
         await flush()
@@ -721,8 +863,10 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     transit = true
     if (pending) await pending
     await flush()
+    const returnToFirstPerson = pixel && type === 'door'
     const next = await send(type, { id: item.id })
     transit = false
+    if (returnToFirstPerson && !pixel && !touch.matches) lockMouse()
     if (!next || next.game?.result) return
     const event = {
       toggle: item.on ? 'toggleOff' : 'toggleOn',
@@ -731,6 +875,11 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       store: 'drop',
     }
     audio.play(event[type] ?? type, item.kind)
+    if (pixel && !game.result && actionFeedback[type]) toast(actionFeedback[type])
+  }
+  const actionFeedback = {
+    pickup:'손에 들었다.', drop:'바닥에 내려놓았다.', take:'서랍에서 꺼냈다.',
+    store:'서랍 안에 넣었다.', toggle:'스위치를 눌렀다.',
   }
   document.addEventListener('keydown', (e) => {
     if (!game || !graphics.hidden || e.isComposing) return
@@ -740,6 +889,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (dialog.open) {
+      if (pixel && talk.keydown(e)) return
       if ($('emote-picker') && !e.repeat) {
         if (/^(Digit|Numpad)[1-5]$/.test(e.code)) {
           e.preventDefault()
@@ -760,6 +910,11 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       return
     }
     if (sharing.keydown(e)) return
+    if (pixel && ['Space', 'KeyZ', 'KeyG'].includes(e.code)) {
+      e.preventDefault()
+      if (!e.repeat) interact(e.code === 'KeyG' ? 'KeyG' : 'KeyE')
+      return
+    }
     if (e.code === 'KeyV' || e.code === 'KeyM') {
       e.preventDefault()
       if (!e.repeat) showOverlay(e.code === 'KeyM' ? journal.show : showEmotes)
@@ -798,7 +953,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     if (e.button === 0 && drawing === 'mouse') endStroke()
   })
   document.addEventListener('mousemove', (e) => {
-    if (!active() || fromTouch(e) || (!captured && e.target !== canvas)) return
+    if (pixel || !active() || fromTouch(e) || (!captured && e.target !== canvas)) return
     look(e.movementX * 0.0025, -e.movementY * 0.0025)
     if (drawing === 'mouse' || drawing === 'key') sampleCenter()
   })
@@ -855,6 +1010,24 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     }
   }
   bindCanvas()
+  $('pixel-hand').onclick = () => interact('KeyR')
+  overhead.onpointerdown = e => {
+    if (!pixel || !active() || e.button) return
+    if (drag != null && e.pointerType === 'touch') return pause()
+    drag = e.pointerId
+    overhead.setPointerCapture(drag)
+    tap = {x:e.clientX, y:e.clientY}
+  }
+  overhead.onpointerup = e => {
+    if (!active() || drag !== e.pointerId) return
+    drag = null
+    if (!tap || Math.hypot(tap.x - e.clientX,tap.y - e.clientY) > 12) return
+    const item = pixelScene.pick(e.clientX,e.clientY)
+    if (!item) return
+    if (!reachable(game.room,camera,item)) return toast('조금 더 가까이 다가가자.')
+    inspect('KeyE', item)
+  }
+  overhead.onpointercancel = () => { drag = tap = null }
   const pad = $('stick')
   pad.onpointerdown = (e) => {
     stick = e.pointerId

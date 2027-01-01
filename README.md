@@ -4,7 +4,7 @@
 
 ## 바로 실행
 
-Node.js 24 이상과 WebGL 2 지원 브라우저가 필요하다. 실행용 npm 패키지나 Blender 설치 없이 시작할 수 있다.
+Node.js 24 이상이 필요하다. 1인칭은 WebGL 2, 도트 탐사는 Canvas 2D를 사용한다. 실행용 npm 패키지나 Blender 설치 없이 시작할 수 있다.
 
 ```sh
 cd afterroom-web-node
@@ -24,6 +24,23 @@ npm start
 [OhAuth·Chat 연동 안내](docs/auth.md)를 참고한다. 두 서비스가 빌드된 이 워크스페이스에서는 `npm run dev:social`로 격리된 실제 서비스와 서로 친구인 임시 두 계정을 실행할 수 있다. 출력된 게임 주소에서 각각 로그인한다. 호스트가 친구를 고르면 상대 홈의 편지 버튼에 5분 동안 초대가 뜬다. 초대 수락 때도 친구 관계를 확인한다. Ctrl+C로 격리 환경을 종료한다.
 
 서버 코드를 변경한 뒤에는 진행 중인 경기를 마치고 서버를 재시작한다. 브라우저만 새로고침하면 실행 중인 서버 로직은 이전 버전으로 남는다.
+
+## 도트 탐사 이벤트
+
+홈에서 **도트 튜토리얼**을 누르면 혼자 연습할 수 있다. 친구와 플레이하려면 대기실을 만든 방장이 **탐사 설정 → 도트 탐사**를 켜고 시작한다. 기본 선택은 기존 1인칭 3D다. 운영자가 이벤트를 강제하거나 특정 방만 바꾸는 방법은 [운영 설정](docs/deployment.md#도트-탐사-이벤트)을 참고한다.
+
+도트 탐사는 위에서 내려다보는 2D 화면을 사용한다. 같은 시드와 방 수에서 문 연결, 시간대, 사물 배치, 채팅, 탐사일지 공유, 탈출 조건과 보상은 그대로다. 한 경기에서 다른 방으로 넘어가며 시점이 바뀌어도 손에 든 물건, 남은 시간과 낙서가 유지된다.
+
+| 행동 | 키보드·마우스 | 터치 |
+| --- | --- | --- |
+| 이동하고 바라보기 | WASD 또는 방향키, Shift로 달리기 | 왼쪽 스틱을 밀어 이동, 끝까지 밀어 달리기 |
+| 사물·문·동료 조사 | 가까이에서 마주 보고 E 또는 스페이스, 또는 대상 클릭 | 조사·말 걸기 또는 가까운 대상 탭 |
+| 아래 대화창에서 선택 | 방향키로 고른 뒤 E, 스페이스 또는 Enter. Esc로 닫기 | 원하는 행동 탭 |
+| 가구 밀기 | 밀기를 선택하고 E 또는 스페이스로 중지 | 밀기를 선택한 뒤 밀기 중지 탭 |
+| 손에 든 물건 | R로 사용 메뉴, Q로 내려놓기 | 왼쪽 위 물건을 탭하거나 오른쪽 아래에서 내려놓기 |
+| 벽과 바닥에 표시 | 스프레이를 든 채 R → 그리기 → 벽 또는 바닥에서 드래그 | 손에 든 캔 → 그리기 → 벽 또는 바닥에서 드래그 |
+
+스프레이 편집창은 **그리기**를 선택할 때만 열린다. 벽이 여럿이면 화살표로 고른다. 사선이 그려진 곳은 닿지 않거나 가려진 부분이다. 창을 닫으면 방 안의 같은 지점에 그림이 남는다. 채팅과 탐사일지, 감정표현은 두 화면에서 같은 키로 이용할 수 있다.
 
 ## 탐사
 
@@ -105,6 +122,9 @@ npm run test:emotes
 npm run test:journal
 npm run test:sharing
 npm run test:help
+npm run test:pixel
+npm run test:pixel-paint
+npm run test:pixel-render
 npm run test:eras
 npm run test:mobile-recovery
 npm run test:deadline
@@ -130,4 +150,4 @@ docker run --rm -p 127.0.0.1:3055:3055 -v afterroom-data:/app/.data --env-file .
 
 운영은 HTTPS 공개 주소와 별도 승인된 OIDC 클라이언트, Chat 허용 목록이 필요하다. 리버스 프록시에서 원래 Origin을 유지한다. 컨테이너에서 localhost는 컨테이너 자신을 가리킨다. 상태 확인은 GET /health. 로컬 게스트 연습용 컨테이너는 `docker run --rm -p 127.0.0.1:3055:3055 -v afterroom-local:/app/.data -e NODE_ENV=development afterroom-web-node:local`로 시작한다.
 
-[Blender MCP 제작 과정·렌더](modeling/README.md) · [Pretendard 라이선스](docs/Pretendard-LICENSE.txt). 메뉴 배경은 생성 이미지이며 실내 화면은 WebGL 2가 실시간으로 그린다. 효과음은 Web Audio로 합성한다.
+[Blender MCP 및 도트 에셋 제작 과정](modeling/README.md) · [Pretendard 라이선스](docs/Pretendard-LICENSE.txt) · [갈무리 라이선스](public/pixel/OFL.txt). 메뉴 배경과 도트 방의 재질은 생성 이미지다. 두 화면 모두 같은 서버의 방 데이터를 사용하고 효과음은 Web Audio로 합성한다.
