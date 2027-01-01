@@ -37,6 +37,7 @@ function distort(text) {
 export class Game {
   constructor(settings,members,now,ops={}) {
     this.tutorial=!!settings.tutorial
+    this.pixel=settings.pixel===true
     this.ops=ops
     this.seed=settings.seed
     this.world=this.tutorial?tutorialWorld(settings.seed):generate(settings.seed,settings.count)
@@ -526,13 +527,14 @@ export class Game {
     const me=this.players.find(p=>p.id===id)
     const mural=this.paint[+me.past].get(me.room)
     const room=this.visibleRoom(me)
+    const pixel=this.pixel || this.ops.pixelRooms?.has(me.room)===true
     const ringing=room.goal&&this.ringing()
     me.chat=me.chat.filter(m=>m.until>now)
     me.events=me.events.filter(m=>m.until>now)
     return {
       tutorial:this.tutorial,coins:this.coins,started:this.started,deadline:this.deadline,result:this.result,ended:this.ended,
       reached:this.players.filter(p=>this.atGoal(p)).length,sharing:this.sharing.view(id),
-      room:{...room,propSet:+me.past,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{...visiblePose(me),bag:me.bag,jumps:me.jumps},
+      room:{...room,pixel,propSet:+me.past,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{...visiblePose(me),bag:me.bag,jumps:me.jumps},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
         .map(p=>({id:p.id,name:p.name,...visiblePose(p)})),
       objects:this.objects(me).map(o=>displayObject(o,this.layers[+me.past],ringing)),chat:me.chat,events:me.events

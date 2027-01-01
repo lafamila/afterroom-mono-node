@@ -16,6 +16,7 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.json': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
 }
 const token = () => randomBytes(24).toString('base64url')
 const code = () => Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[randomInt(32)]).join('')
@@ -41,7 +42,23 @@ async function payload(req, limit = 4096) {
   return body
 }
 
+export function pixelPolicy({ AFTERROOM_PIXEL_EVENT: mode = 'optional', AFTERROOM_PIXEL_ROOMS: rooms = '' }) {
+  if (!['optional', 'on', 'off'].includes(mode))
+    throw new Error('AFTERROOM_PIXEL_EVENT must be optional, on or off')
+  if (typeof rooms !== 'string') throw new Error('AFTERROOM_PIXEL_ROOMS must be a string')
+  const ids = rooms.trim() ? rooms.split(',').map(id => id.trim()) : []
+  if (ids.some(id => !/^(?:[0-9]|[12][0-9])$/.test(id)))
+    throw new Error('AFTERROOM_PIXEL_ROOMS must be a comma-separated list of room IDs from 0 to 29')
+  const pixelRooms = new Set(ids.map(Number))
+  function select(value = false) {
+    requireRule(typeof value === 'boolean', '도트 모드 설정을 확인하세요.')
+    return mode === 'optional' ? value : mode === 'on'
+  }
+  return { mode, pixelRooms, select }
+}
+
 export function gameServer(env = process.env) {
+  const policy = pixelPolicy(env)
   const economy = new Economy(env.DATA_DIR)
   const auth = createAuth(env, economy.db)
   economy.tick()
@@ -87,6 +104,7 @@ export function gameServer(env = process.env) {
       loadout: s.loadout,
       me: { id, name, role },
       auth: auth.enabled,
+      pixelEvent: policy.mode,
       friendRevision: auth.friendRevision(s.account),
       invites,
       lobby: l
@@ -131,6 +149,8 @@ export function gameServer(env = process.env) {
     }
     if (a.type === 'create' || a.type === 'tutorial') {
       requireRule(!l, '이미 대기실에 있습니다.')
+      const tutorial = a.type === 'tutorial'
+      const pixel = policy.select(tutorial ? a.pixel : false)
       let key = code()
       while (lobbies.has(key)) key = code()
       s.lobby = {
@@ -138,12 +158,10 @@ export function gameServer(env = process.env) {
         host: s,
         members: [s],
         invited: new Map(),
-        settings: { seed: code(), count: 8, minutes: 10 },
+        settings: tutorial ? { seed: code(), count: 4, minutes: 0, tutorial, pixel }
+          : { seed: code(), count: 8, minutes: 10, pixel },
       }
-      if (a.type === 'tutorial') {
-        s.lobby.settings = { seed: s.lobby.settings.seed, count: 4, minutes: 0, tutorial: true }
-        s.lobby.game = new Game(s.lobby.settings, [s.me], now)
-      }
+      if (tutorial) s.lobby.game = new Game(s.lobby.settings, [s.me], now, { pixelRooms: policy.pixelRooms })
       lobbies.set(key, s.lobby)
       return
     }
@@ -202,7 +220,7 @@ export function gameServer(env = process.env) {
       }
       requireRule(!l.game, '이미 시작했습니다.')
       if (a.type === 'settings') {
-        const { seed, count, minutes } = a
+        const { seed, count, minutes, pixel = l.settings.pixel } = a
         requireRule(
           typeof seed === 'string' &&
             seed.trim() &&
@@ -213,7 +231,7 @@ export function gameServer(env = process.env) {
             [0, 5, 10, 15, 20, 30, 60].includes(minutes),
           '시드와 방 수(5~30), 시간을 확인하세요.',
         )
-        l.settings = { seed: seed.trim(), count, minutes }
+        l.settings = { seed: seed.trim(), count, minutes, pixel: policy.select(pixel) }
       } else {
         const roster = l.members.map((m) => ({
           id: m.me.id,
@@ -222,6 +240,7 @@ export function gameServer(env = process.env) {
         }))
         const matchId = token()
         l.game = new Game(l.settings, roster, now, {
+          pixelRooms: policy.pixelRooms,
           online: (id, at) => l.members.some(m=>m.me.id===id && at-m.active<15000),
           consume: (id, kind) => economy.consume(id, kind),
           // Each survivor gets a base coin even if no drawers were searched.

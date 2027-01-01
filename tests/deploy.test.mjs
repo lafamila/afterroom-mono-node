@@ -30,6 +30,20 @@ test('NAS template matches runtime keys and the exact production OhAuth request'
   assert.equal(env.DATA_DIR, '/app/.data')
 })
 
+test('the offline container preflight rejects mistyped pixel settings before opening the data directory', () => {
+  const script = read('scripts/deploy-afterroom-prod.sh').split("<<'JS'\n")[1].split('\nJS\n')[0]
+  const secret = 'synthetic-test-client-secret'
+  for (const [key, bad] of [['AFTERROOM_PIXEL_EVENT', 'yes'], ['AFTERROOM_PIXEL_ROOMS', '0,30']]) {
+    const result = spawnSync(process.execPath, ['--input-type=module', '-'], {
+      cwd: root, encoding: 'utf8', input: script,
+      env: { ...parseEnv(production), AFTERROOM_OIDC_CLIENT_SECRET: secret, [key]: bad },
+    })
+    assert.equal(result.status, 1)
+    assert.ok(result.stderr.includes(key), result.stderr)
+    assert.ok(!(result.stdout + result.stderr).includes(secret))
+  }
+})
+
 test('deployment preview is offline and init never replaces an existing secret', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'afterroom deploy '))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

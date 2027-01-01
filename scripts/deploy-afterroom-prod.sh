@@ -130,6 +130,7 @@ docker run --rm -i --network none --env-file "$env_file" --mount "$mount" \
   --entrypoint node "$image_id" --input-type=module - <<'JS'
 import { accessSync, constants } from 'node:fs'
 import { createAuth } from './server/auth.mjs'
+import { pixelPolicy } from './server/http.mjs'
 const env = process.env
 function fail(key) { console.error('Invalid production setting: ' + key); process.exit(1) }
 const origin = 'https://room.lafamila.xyz'
@@ -149,6 +150,7 @@ for (const key of ['AUTH_API_BASE_URL', 'AUTH_JWKS_URL', 'CHAT_API_URL']) {
       /^(?:localhost\.?|127\..*|0\.0\.0\.0|\[::1\])$/i.test(url.hostname)) fail(key)
 }
 try { createAuth(env) } catch { fail('OhAuth / Chat') }
+try { pixelPolicy(env) } catch (error) { fail(error.message) }
 accessSync(env.DATA_DIR, constants.W_OK | constants.X_OK)
 JS
 
