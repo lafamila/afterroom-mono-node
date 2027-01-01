@@ -51,7 +51,7 @@ async function exercise(pixel) {
   let key = 'KeyW'
   await page.keyboard.down(key)
   const frame = 80
-  async function move() {
+  async function move(slices = 1) {
     if (key === 'KeyW' ? me.z < -5 : me.z > 5) {
       await page.keyboard.up(key)
       key = key === 'KeyW' ? 'KeyS' : 'KeyW'
@@ -60,7 +60,9 @@ async function exercise(pixel) {
     const [response] = await Promise.all([
       page.waitForResponse(r => r.url() === base + '/api/action' && r.request().postDataJSON()?.type === 'move',
         { timeout: 3000 }),
-      advance(frame),
+      (async () => {
+        for (let i=0; i<slices; i++) await advance(frame/slices)
+      })(),
     ])
     assert.ok(response.ok(), 'move returned HTTP ' + response.status())
     const snapshot = await response.json()
@@ -91,8 +93,9 @@ async function exercise(pixel) {
 
   await pace(62, 5.4, 'sprint')
   near(me.sprint.remaining, 40, 1, 'sprint time left at 4.96s')
-  // From 4.96s to 5.04s only the first 40 ms are at sprint speed.
-  const crossing = await move()
+  // Five render frames share one move request. From 4.96s to 5.04s
+  // only the first 40 ms are at sprint speed.
+  const crossing = await move(5)
   const mixed = .04 * 5.4 + .04 * 1.71
   near(crossing.requested, mixed, .001, 'client distance across 5s')
   near(crossing.traveled, mixed, .001, 'server distance across 5s')
