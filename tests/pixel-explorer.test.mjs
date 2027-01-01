@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { inflateSync } from 'node:zlib'
 import { drawExplorer, explorerAtlas } from '../public/pixel/explorer.mjs'
+import { trackExplorer, explorerSpacing } from '../public/pixel/scene.mjs'
+import { speed } from '../public/rules.mjs'
 import { emotes } from '../public/emotes.mjs'
 
 // The offline baker writes one RGBA image with unfiltered scanlines.
@@ -76,14 +78,14 @@ test('eight views use the same floor point and hold items in the projected right
 test('each stride wraps, alternates feet and keeps moving underneath every hand signal', () => {
   for (const running of [true, false]) {
     const walk = { moving: true, running, held }
-    const cycle = Array.from({ length: 8 }, (_, i) => render({ ...walk, phase: i * Math.PI / 4 }))
-    assert.equal(new Set(cycle.map(f => JSON.stringify(f.draws[0]))).size, 8)
+    const cycle = Array.from({ length: 12 }, (_, i) => render({ ...walk, phase: i * Math.PI / 6 }))
+    assert.equal(new Set(cycle.map(f => JSON.stringify(f.draws[0]))).size, 12)
     assert.deepEqual(render({ ...walk, phase: 2 * Math.PI }), cycle[0])
     for (const { kind: emote } of emotes) {
       const a = render({ ...walk, emote, progress: .5 })
       const b = render({ ...walk, emote, progress: .5, phase: Math.PI })
       assert.deepEqual(a.draws[0], cycle[0].draws[0])
-      assert.deepEqual(b.draws[0], cycle[4].draws[0])
+      assert.deepEqual(b.draws[0], cycle[6].draws[0])
       assert.notDeepEqual(a.draws[1], cycle[0].draws[1])
       assert.deepEqual(render({ ...walk, emote, progress: 1 }), cycle[0])
     }
@@ -93,8 +95,8 @@ test('each stride wraps, alternates feet and keeps moving underneath every hand 
 
 test('every carried pose has a solid grip and the team mark clears the visor in every frame', () => {
   const seen = new Set()
-  const options = [{}, ...Array.from({ length: 16 }, (_, i) =>
-    ({ moving: true, running: i >= 8, phase: i * Math.PI / 4 }))]
+  const options = [{}, ...Array.from({ length: 24 }, (_, i) =>
+    ({ moving: true, running: i >= 12, phase: i * Math.PI / 6 }))]
   for (const { kind } of emotes) {
     for (let i = 0; i < 32; i++) options.push({ emote: kind, progress: (i + .5) / 32 })
   }
@@ -114,4 +116,112 @@ test('every carried pose has a solid grip and the team mark clears the visor in 
     }
   }
   assert.equal(seen.size, explorerAtlas.poses * 2 * 8)
+})
+
+function silhouette(pose) {
+  const occupied = []
+  for (const { sx, sy, w, h, x, y } of render(pose).draws) {
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const index = (sy+j)*(width*4+1) + (sx+i)*4 + 4
+      if (pixels[index]) occupied.push([x+i, y+j])
+    }
+  }
+  return occupied
+}
+
+test('the hood keeps its proportions through the stride, with a planted walk and an airborne run', () => {
+  for (const yaw of [-Math.PI/2, Math.PI/2]) for (const running of [false, true]) {
+    const widths = [], ground = [], top = []
+    for (let i = 0; i < 12; i++) {
+      const body = silhouette({ yaw, moving:true, running, phase:i*Math.PI/6 })
+      const ys = body.map(([,y]) => y)
+      const crown = Math.min(...ys)
+      const head = body.filter(([,y]) => y < crown + 17).map(([x]) => x)
+      top.push(crown)
+      widths.push(Math.max(...head) - Math.min(...head) + 1)
+      ground.push(Math.max(...ys))
+    }
+    assert.ok(Math.min(...widths) >= 21, 'side view should have a round rather than a narrow hood')
+    assert.ok(Math.max(...widths) - Math.min(...widths) <= 2)
+    assert.ok(Math.max(...top) - Math.min(...top) >= 2)
+    assert.ok(Math.max(...ground) >= 0)
+    if (running) assert.ok(Math.min(...ground) <= -2)
+    else assert.ok(Math.max(...ground) - Math.min(...ground) <= 1)
+  }
+})
+
+test('the same remote walk stays a walk between sparse network updates', () => {
+  for (const hz of [30,60,120]) for (const running of [false,true]) {
+    let prior
+    const player = { x:0,z:0,yaw:Math.PI/2 }
+    for (let i = 0; i <= hz*3; i++) {
+      const t = i*1000/hz
+      player.x = Math.floor(t/160)*.16*speed(running)
+      const last = prior?.x ?? 0
+      prior = trackExplorer(player,t,t,1,prior,false)
+      assert.ok(prior.x >= last && prior.x <= player.x + 1e-6)
+      if (t<500) continue
+      assert.ok(prior.moving)
+      assert.equal(prior.running, running, hz + 'Hz at ' + t)
+    }
+    for (let t=3025; t<=3500; t+=25) prior = trackExplorer(player,t,t,1,prior,false)
+    assert.equal(prior.moving, false)
+    assert.equal(prior.running, false)
+    assert.equal(prior.x, player.x)
+    player.x -= 6
+    const jump = trackExplorer(player,3510,3510,1,prior,false)
+    assert.equal(jump.x,player.x)
+    assert.equal(jump.phase,0)
+    assert.equal(jump.moving,false)
+  }
+})
+
+test('the local explorer always follows input and covers the same cycle per metre at any frame rate', () => {
+  for (const hz of [30,60,120]) {
+    let pose
+    for (let i=0; i<=hz; i++) {
+      const x = i/hz * speed(false), time = i*1000/hz
+      pose = trackExplorer({ x, z:0, yaw:Math.PI/2 },time,time,0,pose,true)
+      assert.equal(pose.x,x)
+    }
+    assert.ok(Math.abs(pose.phase - 3.6*speed(false))<1e-5)
+  }
+})
+
+test('nearby explorers get enough space for their hoods without moving their feet on the map', () => {
+  const left = Object.freeze({x:0,z:0}), right = Object.freeze({x:.62,z:0})
+  const pair = [left,right]
+  const a = explorerSpacing(left,pair), b = explorerSpacing(right,pair)
+  assert.ok(20+b-a >= 31)
+  assert.equal(a,-b)
+  assert.ok(b < .25*32, 'keep the sprite within the player radius')
+  for (const other of [{x:1,z:0},{x:0,z:2},{x:-1.5,z:-1}])
+    assert.equal(explorerSpacing(left,[left,other]),0)
+})
+
+test('a narrow item remains visible on the far side of the suit', () => {
+  for (const d of [0,6,7]) {
+    const pose = {yaw:d*Math.PI/4,held}
+    const {hand} = render(pose)
+    const outline = new Set(silhouette(pose).map(([x,y])=>y*64+x))
+    let visible = 0
+    for (let y=-7; y<=7; y++) for (let x=-3; x<=3; x++) {
+      if (!outline.has((hand.handY+y)*64+hand.handX+x)) visible++
+    }
+    assert.ok(visible >= 45, 'visible grip in direction '+d+': '+visible)
+  }
+})
+
+test('gloves and boots stay connected to the suit on every walking and running cel', () => {
+  const neighbours = [-65,-64,-63,-1,1,63,64,65]
+  for (let d=0; d<8; d++) for (let i=0; i<24; i++) {
+    const pose = { yaw:d*Math.PI/4, moving:true, running:i>=12, phase:i*Math.PI/6, held }
+    const remaining = new Set(silhouette(pose).map(([x,y]) => y*64+x))
+    const stack = [remaining.values().next().value]
+    while (stack.length) {
+      const pixel = stack.pop()
+      if (remaining.delete(pixel)) for (const offset of neighbours) stack.push(pixel+offset)
+    }
+    assert.equal(remaining.size,0,'direction '+d+', frame '+i)
+  }
 })

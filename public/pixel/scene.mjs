@@ -1,6 +1,6 @@
 import { clamp, distance } from '../rules.mjs'
 import { emoteDuration, emotes } from '../emotes.mjs'
-import { drawExplorer } from './explorer.mjs'
+import { drawExplorer, explorerBounds } from './explorer.mjs'
 import { drawProp, drawPropPortrait, propBounds } from './props.mjs'
 import { px, py, fieldView } from './field.mjs'
 import { floorArt, paintArt, doorArt, doorFrame, lightFloor } from './room.mjs'
@@ -53,20 +53,48 @@ function playerArt(ctx, images, actor, past, x, y, pose) {
   if (actor.held && !hand.behind) heldProp(ctx, images.props, actor.held, past, hand)
 }
 
-function newPose(actor, time, now, index, prior, local) {
+export function trackExplorer(actor, time, now, index, prior, local) {
   const { x, z, yaw, held, emote } = actor
-  const p = prior ?? { x, z, phase:0, time, speed:0 }
-  const dt = clamp((time - p.time) / 1000, .001, .1)
-  const step = distance(p, actor)
-  const amount = local || step > 2 ? 1 : 1 - Math.exp(-dt * 15)
-  const length = step * amount
-  p.speed += (length / dt - p.speed) * Math.min(1, dt * 18)
-  p.phase += length * 3.6
-  p.x += (x - p.x) * amount
-  p.z += (z - p.z) * amount
+  const reset = !prior || time-prior.time > 500 || distance(prior.target, actor) > 1.8
+  const p = reset
+    ? { x, z, phase:0, time, speed:0, running:false, target:{x,z}, sample:time, until:time }
+    : prior
+  // Measure the pace of new coordinates, not the initial rush of pixels as
+  // a remote sprite catches up with each snapshot.
+  const dt = clamp(time-p.time,1,100)
+  const delta = distance(p.target,actor)
+  if (delta > .0001) {
+    const gap = time-p.sample
+    const ms = gap > 400 ? (local ? dt : 160) : Math.max(dt,gap)
+    const pace = Math.min(7,delta*1000/ms)
+    p.speed += (pace-p.speed) * (p.speed ? 1-Math.exp(-ms/150) : 1)
+    p.target = { x,z }
+    p.sample = time
+    p.until = time + (local ? 60 : clamp(ms+60,120,320))
+  }
+  const remaining = distance(p,actor)
+  const amount = local || remaining < .001 ? 1 : Math.min(1,dt*Math.max(p.speed,.2)/1000/remaining)
+  p.phase += remaining * amount * 3.6
+  p.x = amount === 1 ? x : p.x + (x-p.x)*amount
+  p.z = amount === 1 ? z : p.z + (z-p.z)*amount
+  const moving = time < p.until || remaining > .01
+  if (!moving) p.speed = 0
   const progress = emote ? clamp((now - emote.startedAt) / emoteDuration, 0, 1) : 0
   return Object.assign(p, { time, held, yaw:emote?.kind === 'point' ? emote.yaw : yaw, tint:index,
-    moving:p.speed > .19, running:p.speed > 3.7, emote:emote?.kind, progress })
+    moving, running:p.speed > (p.running ? 3.45 : 4.1), emote:emote?.kind, progress })
+}
+
+export function explorerSpacing(actor, peers) {
+  // Keep nearby faceplates distinct without changing world coordinates.
+  // The visual nudge fades out as players pass through each other.
+  let shift = 0
+  for (const peer of peers) {
+    if (peer === actor) continue
+    const dx = px(actor.x-peer.x), dz = Math.abs(py(actor.z-peer.z))
+    const gap = clamp((explorerBounds.width + 2 - Math.abs(dx))/2,0,7)
+    shift += gap * clamp(dx/10,-1,1) * clamp((24-dz)/18,0,1)
+  }
+  return Math.round(clamp(shift,-7,7))
 }
 
 export function createPixelScene(canvas, failed) {
@@ -123,7 +151,7 @@ export function createPixelScene(canvas, failed) {
     if (item.kind) {
       drawPropPortrait(c, images.props, item, past)
     } else if (item.name) {
-      drawExplorer(c,images.actor,{yaw:Math.PI,phase:0,held:null,tint:1},x,y + 19)
+      drawExplorer(c,images.actor,{yaw:Math.PI,phase:0,held:null,tint:1},x,y + explorerBounds.height/2 - explorerBounds.below)
     } else {
       const {sx,width,height} = doorFrame(currentRoom,item,false)
       const h = el.height-8, w = Math.round(h*width/height)
@@ -185,19 +213,26 @@ export function createPixelScene(canvas, failed) {
       return { item, x, y, width, height, below, pose:null, local:false }
     })
     const localId = roster.findIndex(p => p.id === self)
-    for (const actor of [...game.players,camera]) {
+    const actors = [...game.players,camera].map(actor => {
       const local = actor === camera, id = local ? self : actor.id
       const idx = local ? localId : roster.findIndex(p => p.id === id)
-      const pose = newPose(actor,time,now,idx,poses.get(id),local)
+      const pose = trackExplorer(actor,time,now,idx,poses.get(id),local)
       poses.set(id,pose)
-      const x = px(pose.x), y = py(pose.z)
-      if (!local) targets.push({ item:actor,x,y:y-18,w:27,h:44,depth:y })
-      rows.push({ item:actor,x,y,width:26,height:43,below:3,pose,local })
+      return { actor,pose,local }
+    })
+    const peers = actors.map(a => a.pose)
+    let heroX = px(camera.x)
+    for (const { actor,pose,local } of actors) {
+      const x = px(pose.x)+explorerSpacing(pose,peers), y = py(pose.z)
+      if (local) heroX = x
+      const {width,height,below} = explorerBounds
+      if (!local) targets.push({item:actor,x,y:y+below-height/2,w:width,h:height,depth:y})
+      rows.push({item:actor,x,y,width,height,below,pose,local})
     }
     rows.sort((a,b) => a.y - b.y)
     for (const row of rows) shadow(ctx,row.x,row.y,Math.ceil(row.width*.49),Math.min(7,2+row.below))
     // A tall prop between the camera and the player should not hide them.
-    const heroX = px(camera.x), heroY = py(camera.z)
+    const heroY = py(camera.z)
     for (const { item,x,y,width,height,pose,local } of rows) {
       if (pose) {
         playerArt(ctx,images,item,past,x,y,pose)
@@ -216,10 +251,10 @@ export function createPixelScene(canvas, failed) {
           }
         }
       }
-      if (pose && !local) tag(ctx,view,item.name,x,y-49,'#fff3c6')
+      if (pose && !local) tag(ctx,view,item.name,x,y-height-10,'#fff3c6')
       if (pose?.emote && pose.progress < 1) {
         const emote = emotes.find(e => e.kind === pose.emote)
-        if (emote) tag(ctx,view,emote.label,x,y-(local ? 51 : 66),emote.color)
+        if (emote) tag(ctx,view,emote.label,x,y-height-(local ? 10 : 28),emote.color)
       }
     }
     const focused = targets.find(t => t.item.id === target?.id)
