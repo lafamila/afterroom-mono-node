@@ -210,7 +210,14 @@ async function draw(p, mobile) {
   }
 
   await shot(p, device + '-play')
+  if (mobile) {
+    assert.equal((await p.innerText('#touchJournal')).trim(), '탐사일지')
+    assert.equal(await p.getAttribute('#touchJournal', 'aria-label'), '탐사일지')
+  } else {
+    assert.match(await p.innerText('#keys'), /M\s*탐사일지/)
+  }
   await open()
+  assert.equal(await p.innerText('#jn-title h2'), '탐사일지')
   await check(0, 0)
   assert.equal(await p.innerText('#jn-new'), '방 추가')
   assert.ok(await p.isHidden('#jn-context'))

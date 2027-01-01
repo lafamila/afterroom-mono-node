@@ -494,7 +494,7 @@ export function createJournal({ $, open, close, audio, toast }) {
 
   function show(options = undefined) {
     if (board) detach()
-    open(options ? '탐사일지 비교' : '탐사 수첩', journalPage)
+    open(options ? '탐사일지 비교' : '탐사일지', journalPage)
     $('jn-title').append($('content').querySelector('h2'))
     board = $('jn-board')
     plane = $('jn-plane')

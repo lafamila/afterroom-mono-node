@@ -28,7 +28,7 @@ export const journalPage = `
       <span id="jn-time"></span>
       <button id="jn-new" data-action="room">${icon('plus')}방 추가</button>
     </div>
-    <div id="jn-board" class="jn-paper" aria-label="수첩 지도">
+    <div id="jn-board" class="jn-paper" aria-label="탐사일지 지도">
       <div id="jn-intro"><div class="jn-print" aria-hidden="true"><img src="/journal-paper.svg" alt="" draggable="false"/></div></div>
       <div id="jn-plane" class="jn-plane"></div>
       <div id="jn-context" role="group" hidden></div>

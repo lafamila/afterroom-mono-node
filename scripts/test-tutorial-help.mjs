@@ -57,7 +57,11 @@ async function checkPage(page, tab, name) {
 async function inspect(page, touch = false) {
   const device = touch ? 'touch-' : 'desktop-'
   const press = selector => touch ? page.tap(selector) : page.click(selector)
-  await checkPage(page, 'basics', device + 'basics')
+  const basics = await checkPage(page, 'basics', device + 'basics')
+  assert.equal(await basics.locator('h3').innerText(), '방들을 탐사해서 탈출 가능한 마지막 방을 찾으세요')
+  assert.deepEqual(await basics.locator('dt').allTextContents(), ['문과 방', '시간의 흔적', '탐사일지', '협동 탐사'])
+  assert.match(await basics.locator('.help-notes dd').nth(2).innerText(), /^탐사일지에 내가 탐사한 방과 사물/)
+  assert.doesNotMatch(await basics.innerText(), /수첩/)
   assert.equal(await page.locator('#help-items img').count(), 0)
   assert.ok(await page.evaluate(() => !performance.getEntriesByType('resource')
     .some(entry => entry.name.includes('/guide-items/'))))
@@ -66,6 +70,8 @@ async function inspect(page, touch = false) {
   const items = await checkPage(page, 'items', device + 'items')
   const cards = items.locator('[data-guide-item]')
   assert.equal(await cards.count(), 12)
+  assert.equal(await cards.nth(5).locator('b').innerText(), '수첩')
+  assert.equal(await cards.nth(5).locator('p').innerText(), '정보를 남겨둘 수 있습니다.')
   assert.deepEqual(await cards.evaluateAll(all => all.map(el => el.dataset.guideItem).sort()), Object.keys(kinds).sort())
   for (const [kind, spec] of Object.entries(kinds)) {
     const row = items.locator('[data-guide-item=' + kind + ']')
@@ -104,6 +110,8 @@ async function inspect(page, touch = false) {
   await press('[data-help-tab=controls]')
   const controls = await checkPage(page, 'controls', device + 'controls')
   const copy = await controls.innerText()
+  assert.doesNotMatch(copy, /가방|수첩/)
+  assert.match(copy, /탐사일지/)
   if (touch) {
     assert.match(copy, /왼쪽 스틱/)
     assert.match(copy, /두 손가락/)
@@ -113,6 +121,8 @@ async function inspect(page, touch = false) {
   } else {
     assert.match(copy, /마우스/)
     const keys = (await controls.locator('kbd').allTextContents()).join('')
+    assert.doesNotMatch(keys, /[1-5]/)
+    assert.match(await controls.locator('div').filter({ has: page.getByText('M', { exact: true }) }).innerText(), /탐사일지/)
     for (const key of 'WASD') assert.ok(keys.includes(key))
     await page.focus('[data-help-tab=controls]')
     await page.keyboard.press('ArrowLeft')
