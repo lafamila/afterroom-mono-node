@@ -2,6 +2,7 @@ import { kinds } from './rules.mjs'
 
 const sides = ['top', 'right', 'bottom', 'left']
 export const roomLimit = 60, doorLimit = 3, objectLimit = 16
+export const routeEras = Object.freeze(['past', 'present'])
 const serial = n => Number.isSafeInteger(n) && n > 0 && n < Number.MAX_SAFE_INTEGER
 const position = (x, y) => Number.isSafeInteger(x) && Number.isSafeInteger(y)
 const known = kind => typeof kind === 'string' && Object.hasOwn(kinds, kind)
@@ -27,7 +28,7 @@ function routes(rooms) {
   return (from, to) => {
     if (!doors.has(to)) return null
     if (objects.has(from)) return conditions(objects.get(from))
-    return doors.has(from) && doors.get(from) !== doors.get(to) ? [''] : null
+    return doors.has(from) && doors.get(from) !== doors.get(to) ? ['', ...routeEras] : null
   }
 }
 

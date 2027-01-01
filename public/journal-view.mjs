@@ -1,6 +1,6 @@
 import { kinds } from './rules.mjs'
 import { objectIcon } from './journal-art.mjs'
-import { doorLimit, objectLimit, conditions } from './journal-map.mjs'
+import { doorLimit, objectLimit, conditions, routeEras } from './journal-map.mjs'
 import { half, walls, trace } from './journal-layout.mjs'
 
 const symbols = {
@@ -26,11 +26,12 @@ export const journalPage = `
       <div id="jn-title"><img src="/mark.svg" alt="" /></div>
       <div id="jn-stats"></div>
       <span id="jn-time"></span>
-      <button id="jn-new" data-action="room">${icon('plus')}방 기록하기</button>
+      <button id="jn-new" data-action="room">${icon('plus')}방 추가</button>
     </div>
     <div id="jn-board" aria-label="수첩 지도">
       <div id="jn-intro"><div class="jn-print" aria-hidden="true"><img src="/journal-paper.svg" alt="" draggable="false"/></div></div>
       <div id="jn-plane"></div>
+      <div id="jn-context" role="group" hidden></div>
     </div>
     <div id="jn-foot">
       <div class="jn-tools">${tool('undo', '실행 취소')}${tool('redo', '다시 실행')}</div>
@@ -56,7 +57,7 @@ const doorArt = `<svg viewBox="0 0 40 40" aria-hidden="true">
     <path d="M4 35h7m12 0h13M18 24h3"/>
     <path d="M16 2h8" stroke-width="2.5"/>
   </g></svg>`
-const names = { '': '없음', on: 'ON', off: 'OFF', carry: '소지', use: '사용', open: '열림', closed: '닫힘' }
+const names = { '': '없음', on: 'ON', off: 'OFF', carry: '소지', use: '사용', open: '열림', closed: '닫힘', past: '과거', present: '현재' }
 const number = room => String(room.number).padStart(2, '0')
 const roomName = room => '방 ' + number(room)
 const pinName = pin => pin.kind ? kinds[pin.kind].name : walls[pin.side].name + ' 문'
@@ -94,14 +95,16 @@ export function linesHTML(rooms, links, pins, chosen) {
   const labels = []
   const lines = links.map(link => {
     const a = pins.get(link.from), b = pins.get(link.to)
-    const { d, x, y } = trace(a, b, rooms, pairs.has(link.to + ':' + link.from), labels)
+    const { d, x, y, anchor } = trace(a, b, rooms, pairs.has(link.to + ':' + link.from), labels)
     if (link.condition) labels.push({ x, y })
     const label = roomName(a.room) + ' ' + pinName(a) + ' → ' + roomName(b.room) + ' ' + pinName(b)
-    const note = link.condition && `<g class="jn-tag" transform="translate(${x} ${y})">
+    const stem = anchor ? `<path d="M${anchor.x - x} ${anchor.y - y} L0 0"/>` : ''
+    const note = link.condition && `<g class="jn-tag" transform="translate(${x} ${y})">${stem}
       <rect x="-18" y="-11" width="36" height="22"/>
       <text text-anchor="middle" y="4">${names[link.condition]}</text></g>`
+    const position = anchor ? `data-x="${anchor.x}" data-y="${anchor.y}" data-axis="${x === anchor.x ? 'horizontal' : 'vertical'}"` : ''
     return `<g class="jn-link ${a.kind ? 'jn-condition' : 'jn-route'}${selected(link.id, chosen)}"
-      data-link="${link.id}" tabindex="0" role="button" aria-label="${label}${link.condition ? ' ' + names[link.condition] : ''}">
+      data-link="${link.id}" ${position} tabindex="0" role="button" aria-label="${label}${link.condition ? ' ' + names[link.condition] : ''}">
       <path class="jn-hit" d="${d}"/><path class="jn-under" d="${d}"/>
       <path class="jn-stroke" d="${d}" ${a.kind ? '' : 'marker-end="url(#jn-arrow)"'}/>${note}</g>`
   })
@@ -111,23 +114,28 @@ export function linesHTML(rooms, links, pins, chosen) {
     ${lines.join('')}</svg>`
 }
 
+const choices = (options, link) => options.map(c =>
+  `<button data-condition="${c}" aria-pressed="${c === link.condition}">${names[c]}</button>`).join('')
+
+export function roomTools(room) {
+  return `<button data-action="object" ${room.objects.length >= objectLimit ? 'disabled' : ''}>${icon('object')}사물 추가</button>
+    <button data-action="door" ${room.doors.length >= doorLimit ? 'disabled' : ''}>${icon('door')}문 추가</button>`
+}
+
+export const routeTools = link => choices(routeEras, link)
+
 export function toolsHTML(data, pins, chosen, addingDoor) {
   if (addingDoor) return '<span>문을 그릴 벽을 선택하세요</span><button data-action="cancel">취소</button>'
   const room = data.rooms.find(r => r.id === chosen)
   const remove = name => tool('remove', name + ' 삭제', 'trash')
-  if (room) return `<b>${roomName(room)}</b>
-    <button data-action="door" ${room.doors.length >= doorLimit ? 'disabled' : ''}>${icon('door')}문 추가</button>
-    <button data-action="object" ${room.objects.length >= objectLimit ? 'disabled' : ''}>${icon('object')}사물 추가</button>
-    ${remove('방')}`
+  if (room) return `<b>${roomName(room)}</b>${remove('방')}`
   const pin = pins.get(chosen)
   if (pin) return `<b>${pinName(pin)}</b><span>${pin.kind ? '연결할 문 선택' : '다른 방의 문 선택'}</span>
     ${remove(pin.kind ? '사물' : '문')}${tool('cancel', '선택 취소', 'cross')}`
   const link = data.links.find(l => l.id === chosen)
   if (link) {
     const a = pins.get(link.from), b = pins.get(link.to)
-    const choices = conditions(a.kind).map(c =>
-      `<button data-condition="${c}" aria-pressed="${c === link.condition}">${names[c]}</button>`).join('')
-    const detail = a.kind ? `<b class="jn-kind">${pinName(a)}</b><div class="jn-options" aria-label="조건">${choices}</div>`
+    const detail = a.kind ? `<b class="jn-kind">${pinName(a)}</b><div class="jn-options" aria-label="조건">${choices(conditions(a.kind), link)}</div>`
       : `<b>${roomName(a.room)} → ${roomName(b.room)}</b>`
     return `${detail}${remove('연결')}${tool('cancel', '완료', 'check')}`
   }

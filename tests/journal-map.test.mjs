@@ -87,6 +87,28 @@ test('routes have a direction, support multiple destinations and reject bad endp
   assert.deepEqual(map.data.links.at(-1), { id: remote, from: radio, to: right, condition: 'off' })
 })
 
+test('door routes have independent optional era notes and reject item conditions', () => {
+  const { map, left, right, radio } = sample()
+  const outgoing = map.connect(left, right), incoming = map.connect(right, left)
+  const item = map.connect(radio, right)
+  const values = () => map.data.links.map(l => l.condition)
+  assert.deepEqual(values(), ['', '', ''])
+  assert.equal(map.setCondition(outgoing, 'past'), true)
+  assert.equal(map.setCondition(incoming, 'present'), true)
+  assert.equal(map.setCondition(item, 'on'), true)
+  for (const invalid of ['on', 'carry', 'open', 'invalid', null]) assert.equal(map.setCondition(outgoing, invalid), false)
+  for (const invalid of ['past', 'present']) assert.equal(map.setCondition(item, invalid), false)
+  assert.deepEqual(values(), ['past', 'present', 'on'])
+  const restored = createMap(JSON.stringify(map.data))
+  assert.deepEqual(restored.data, map.data)
+  assert.equal(map.setCondition(outgoing, ''), true)
+  assert.deepEqual(values(), ['', 'present', 'on'])
+  assert.ok(map.undo())
+  assert.deepEqual(values(), ['past', 'present', 'on'])
+  assert.ok(map.redo())
+  assert.deepEqual(values(), ['', 'present', 'on'])
+})
+
 test('a drop can cover another room without changing room numbers, links or drawing history', () => {
   const { map, a, b, left, right, radio } = sample()
   map.connect(left, right)

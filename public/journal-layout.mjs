@@ -2,6 +2,7 @@ import { clamp } from './rules.mjs'
 
 // Coordinates belong to the paper only. Nothing here knows the game's room IDs.
 export const half = 108
+const fitPadding = half + 56
 export const grid = 24
 export const walls = {
   top: { x: 0, y: -1, name: '위' }, right: { x: 1, y: 0, name: '오른쪽' },
@@ -43,7 +44,7 @@ function bounds(rooms) {
 export function fitView(rooms, width, height) {
   if (!rooms.length) return { x: 0, y: 0, zoom: 1 }
   const { left, right, top, bottom } = bounds(rooms)
-  const margin = 2 * (half + 56)
+  const margin = 2 * fitPadding
   const zoom = Math.min(1.1, width / (right - left + margin), height / (bottom - top + margin))
   return { x: (right + left) / 2, y: (bottom + top) / 2, zoom }
 }
@@ -146,6 +147,36 @@ function occupied(p, labels) {
   return labels.some(q => Math.abs(p.x - q.x) < 40 && Math.abs(p.y - q.y) < 26)
 }
 
+// Hang the optional note off a straight stretch, leaving the arrow visible.
+// Reversing the direction also reverses the preferred side of the line.
+function routeLabel(points, rooms, labels, from, to) {
+  const box = bounds(rooms)
+  let anchor, best, cost = Infinity
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i]
+    const size = length(a, b)
+    if (!size) continue
+    const mid = between(a, b, .5)
+    const direction = { x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) }
+    for (const gap of [direction.x ? 19 : 27, direction.x ? -19 : -27, 38, -38]) {
+      const p = shift(mid, direction, 0, gap)
+      let score = Math.abs(gap) - Math.min(size, 240) + (gap < 0 ? 3 : 0)
+      if (rooms.some(r => Math.abs(p.x - r.x) < half + 20 && Math.abs(p.y - r.y) < half + 13)) score += 500
+      if ([from, to].some(q => Math.abs(p.x - q.x) < 42 && Math.abs(p.y - q.y) < 35)) score += 500
+      if (occupied(p, labels)) score += 1000
+      // Include the 36×22 stamp and a small border in the fitted sheet.
+      if (p.x - 20 < box.left - fitPadding || p.x + 20 > box.right + fitPadding ||
+          p.y - 13 < box.top - fitPadding || p.y + 13 > box.bottom + fitPadding) score += 2000
+      if (score < cost) {
+        best = p
+        anchor = mid
+        cost = score
+      }
+    }
+  }
+  return { ...best, anchor }
+}
+
 function crosses(a, b, item) {
   const dx = b.x - a.x, dy = b.y - a.y
   const t = clamp(((item.x - a.x) * dx + (item.y - a.y) * dy) / (dx * dx + dy * dy), 0, 1)
@@ -179,7 +210,7 @@ function localLabel(from, to, labels) {
 export function trace(from, to, rooms, reciprocal = false, labels = []) {
   if (from.room === to.room) {
     const label = localLabel(from, to, labels)
-    return { d: curve([from, label, to]), ...label }
+    return { d: curve([from, label, to]), ...label, anchor: null }
   }
   const lane = reciprocal ? 7 : 0
   let start, exit, approach = -lane
@@ -207,5 +238,7 @@ export function trace(from, to, rooms, reciprocal = false, labels = []) {
   const end = shift(to, to.normal, from.kind ? 13 : 28, approach)
   const entry = shift(to, to.normal, 36, approach)
   const points = route(exit, entry, rooms)
-  return { d: curve([start, ...points, end]), x: exit.x, y: exit.y }
+  const line = [start, ...points, end]
+  const d = curve(line)
+  return from.kind ? { d, ...exit, anchor: null } : { d, ...routeLabel(line, rooms, labels, from, to) }
 }

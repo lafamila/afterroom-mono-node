@@ -74,6 +74,40 @@ test('a packed square keeps each item and door independently selectable', () => 
   }
 })
 
+test('era tags on facing and return routes leave the doors and both arrowheads exposed', () => {
+  for (const [side, x, y, other] of [['right', 312, 0, 'left'], ['bottom', 0, 312, 'top']]) {
+    const rooms = [room(1, 0, 0, side), room(10, x, y, other)]
+    const pins = ports(rooms)
+    const a = pins.get(2), b = pins.get(11)
+    const out = trace(a, b, rooms, true)
+    const back = trace(b, a, rooms, true, [out])
+    assert.ok(Math.abs(out.x - back.x) >= 40 || Math.abs(out.y - back.y) >= 26)
+    for (const tag of [out, back, trace(a, b, rooms)]) {
+      for (const pin of [a, b])
+        assert.ok(Math.abs(tag.x - pin.x) >= 40 || Math.abs(tag.y - pin.y) >= 33)
+      assert.ok(Math.abs(tag.x - x / 2) < 42 && Math.abs(tag.y - y / 2) < 42)
+    }
+  }
+})
+
+test('fit view includes both era notes even when a route runs around the outside walls', () => {
+  for (const [width, height, x, y] of [[620, 268, 312, 0], [346, 610, 0, 312], [520, 550, 250, 350]]) {
+    for (const start of Object.keys(walls)) for (const end of Object.keys(walls)) {
+      const rooms = [room(1, 0, 0, start), room(10, x, y, end)]
+      const pins = ports(rooms)
+      const a = pins.get(2), b = pins.get(11)
+      const view = fitView(rooms, width, height)
+      const first = trace(a, b, rooms, true)
+      const second = trace(b, a, rooms, true, [first])
+      for (const tag of [first, second, trace(a, b, rooms)]) {
+        assert.ok((Math.abs(tag.x - view.x) + 18) * view.zoom <= width / 2)
+        assert.ok((Math.abs(tag.y - view.y) + 11) * view.zoom <= height / 2)
+      }
+      assert.ok(Math.abs(first.x - second.x) >= 38 || Math.abs(first.y - second.y) >= 24)
+    }
+  }
+})
+
 test('a condition badge does not cover the selected item, other items or a door', () => {
   for (const count of [1, 2, 3, 4, 5, 9, 12, 16]) {
     for (const side of Object.keys(walls)) {

@@ -248,6 +248,33 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
   left: 50%;
   transform-origin: 0 0;
 }
+#jn-context {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  background: var(--grain), var(--linen);
+  color: var(--cream);
+  border: 1px solid #17170e;
+  box-shadow: 0 2px 0 #302c1b5c, 0 3px 8px #31210e38;
+}
+#jn-board:has(.jn-dragging) #jn-context { visibility: hidden; }
+#journal #jn-context button {
+  min-height: 40px;
+  min-width: 54px;
+  padding: 0 11px;
+  gap: 6px;
+  font-size: 14px;
+  border-radius: 0;
+}
+#jn-context button + button { border-left: 1px solid #d9c58861; }
+#jn-context button svg { width: 17px; height: 17px; color: var(--brass); }
+#journal #jn-context.jn-compact button { min-width: 45px; font-size: 12.5px; padding: 0 5px; }
+#jn-context.jn-compact button svg { display: none; }
+#journal #jn-context button:enabled:hover { background-color: #9b8b545c; }
+#journal #jn-context button[aria-pressed=true]:enabled {
+  background-color: var(--brass);
+  color: var(--ink);
+}
 .jn-room {
   position: absolute;
   width: 216px;
@@ -375,6 +402,7 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
 .jn-condition .jn-stroke { stroke-width: 3px; stroke-dasharray: 5 6; }
 .jn-link:is(.is-selected, :hover, :focus-visible) .jn-under { stroke: #f8d87baf; stroke-width: 11px; }
 .jn-tag { pointer-events: all; }
+.jn-tag path { stroke-width: 2px; }
 .jn-tag rect { fill: #e9d69a; stroke-width: 1.6px; }
 .jn-tag text { stroke: none; fill: currentColor; font-size: 13px; font-weight: 850; }
 
@@ -392,8 +420,6 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
 #jn-actions { gap: 9px; font-size: 14px; white-space: nowrap; }
 #jn-actions b { margin-right: 4px; font-size: 15px; font-weight: 800; }
 #jn-actions [data-action=remove] { color: #ed9271; }
-#jn-actions [data-action=door],
-#jn-actions [data-action=object],
 #jn-actions [data-action=cancel]:not([aria-label]) {
   padding: 0 14px;
   border: 1px solid #baaa7966;
@@ -486,7 +512,7 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
   #jn-actions { grid-row: 1; grid-column: 1 / -1; justify-content: center; gap: 5px; font-size: 13px; }
   #jn-actions b { font-size: 14px; }
   #jn-foot button { font-size: 14px; gap: 4px; padding: 0 8px; }
-  #jn-actions [data-action=door], #jn-actions [data-action=object] { padding: 0 11px; }
+  #journal #jn-context button { padding: 0 9px; font-size: 13px; }
   #journal.jn-empty #jn-foot { display: flex; }
 }
 @media (max-width: 530px) {
@@ -498,7 +524,8 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
 }
 @media (max-width: 365px) {
   #journal { --binding: 16px; }
-  #jn-title img, #jn-actions b:has(~ [data-action=door]) { display: none; }
+  #journal #jn-context.jn-route-tools button { min-width: 45px; padding: 0 6px; }
+  #jn-title img { display: none; }
   #jn-actions [data-condition] { min-width: 35px; padding: 0 4px; }
   #jn-actions { gap: 2px; }
   #jn-foot { padding: 4px; }
@@ -508,6 +535,7 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
   #jn-time { font-size: 12px; }
 }
 @media (max-height: 530px) and (orientation: landscape) {
+  #journal #jn-context button { min-height: 34px; }
   dialog:has(#journal) { width: 98vw; height: 97dvh; border-width: 3px; }
   #journal { --bar: 49px; --binding: 20px; grid-template-rows: var(--bar) minmax(0, 1fr) 51px; }
   #jn-head { padding: 0 55px 0 12px; }
@@ -518,7 +546,6 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
   #jn-actions { gap: 2px; }
   #jn-actions .jn-kind, #jn-scale { display: none; }
   #jn-foot button, #jn-actions [data-condition] { min-width: 38px; padding: 0 6px; font-size: 13px; }
-  #jn-actions [data-action=door], #jn-actions [data-action=object] { padding: 0 8px; }
   #journal .jn-palette [data-kind] { min-height: 61px; font-size: 12px; gap: 2px; }
   .jn-palette [data-kind] svg { width: 35px; height: 35px; }
   .jn-palette { padding: 5px; }
