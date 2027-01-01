@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { gameServer } from '../server/http.mjs'
-import { act, state, walkTo } from './browser-walk.mjs'
+import { act, previewPixelMenu, state, walkTo } from './browser-walk.mjs'
 import { fieldView, px, py } from '../public/pixel/field.mjs'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE_PATH || 'playwright-core')
@@ -15,7 +15,7 @@ async function shot(page, name) {
   if (output) await page.screenshot({ path: join(output, name + '.png'), scale: 'css' })
 }
 
-async function open(mobile = false, mixed = false) {
+async function open(mobile = false, {mixed = false, preview = false} = {}) {
   const page = await browser.newPage({
     viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 850 },
     hasTouch: mobile, isMobile: mobile,
@@ -45,9 +45,33 @@ async function open(mobile = false, mixed = false) {
       if (this.canvas.id === 'view' && !this.isContextLost()) window.glDraws++
     }
   })
+  if (preview) await previewPixelMenu(page)
   await page.goto(base)
   await page.waitForSelector('#connection.online')
   return page
+}
+
+const menuReleased = async page => (await page.getAttribute('#shell', 'data-pixel-menu')) === 'true'
+
+async function checkPublicMenu(page, device) {
+  const released = await menuReleased(page)
+  assert.equal(await page.innerText('#tutorial'), 'Tutorial')
+  assert.equal(await page.isVisible('#pixel-tutorial'), released)
+  await shot(page, device+'-home')
+  await page.click('#create')
+  await page.waitForSelector('#lobby:visible')
+  assert.equal(await page.isVisible('#pixel-choice'), released)
+  await page.reload()
+  await page.waitForSelector('#connection.online')
+  await page.waitForSelector('#lobby:visible')
+  assert.equal(await page.isVisible('#pixel-setting'), released)
+  assert.equal((await state(page)).lobby.settings.pixel, false)
+  for (const id of ['seed','count','minutes','start']) assert.ok(await page.isVisible('#'+id))
+  await shot(page, device+'-lobby')
+  await page.click('#leave')
+  await page.waitForSelector('#home:visible')
+  assert.equal(await page.isVisible('#pixel-tutorial'), released)
+  await page.close()
 }
 
 async function pixel(page) {
@@ -385,18 +409,23 @@ async function run(env, exercise) {
 try {
   if (output) await mkdir(output, { recursive: true })
   await run({}, async () => {
-    const host = await open()
+    await checkPublicMenu(await open(), 'public-desktop')
+    await checkPublicMenu(await open(true), 'public-touch')
+    console.log('Home and lobby match the menu release setting, including after reload and leave.')
+    const host = await open(false,{preview:true})
     await tutorial(host)
     await sideRooms(host)
-    const peer = await open(true)
+    const peer = await open(true,{preview:true})
     await radio(host,false)
     await radio(peer,true)
     await multiplayer(host, peer)
   })
-  await run({ AFTERROOM_PIXEL_ROOMS: '1' }, async () => switching(await open(false, true)))
+  await run({ AFTERROOM_PIXEL_ROOMS: '1' }, async () => switching(await open(false, {mixed:true})))
   await run({ AFTERROOM_PIXEL_EVENT:'on' }, async () => {
     const page = await open()
     assert.equal(await page.isVisible('#pixel-tutorial'), false)
+    const released = await menuReleased(page)
+    assert.equal(await page.innerText('#tutorial'), released ? '도트 튜토리얼' : 'Tutorial')
     await practice(page, '#tutorial')
     await pixel(page)
     const started = (await state(page)).game.started
@@ -410,7 +439,8 @@ try {
     await act(page, 'leave')
     await page.waitForSelector('#home:visible')
     await page.click('#create')
-    await page.waitForSelector('#pixel-setting:visible')
+    await page.waitForSelector('#lobby:visible')
+    assert.equal(await page.isVisible('#pixel-setting'), released)
     assert.equal(await page.isChecked('#pixel-setting'), true)
     assert.equal(await page.isDisabled('#pixel-setting'), true)
   })

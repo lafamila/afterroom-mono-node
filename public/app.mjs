@@ -152,10 +152,11 @@ function render(next) {
   if (prev?.game) play.stop()
   $('home').hidden = !!l
   $('lobby').hidden = !l
-  $('pixel-tutorial').hidden = next.pixelEvent !== 'optional'
-  $('pixel-choice').hidden = next.pixelEvent === 'off'
+  const pixelMenu = $('shell').dataset.pixelMenu === 'true' ? next.pixelEvent : 'off'
+  $('pixel-tutorial').hidden = pixelMenu !== 'optional'
+  $('pixel-choice').hidden = pixelMenu === 'off'
   if (prev?.pixelEvent !== next.pixelEvent)
-    $('tutorial').innerHTML = icon('book') + (next.pixelEvent === 'on' ? '도트 튜토리얼' : 'Tutorial')
+    $('tutorial').innerHTML = icon('book') + (pixelMenu === 'on' ? '도트 튜토리얼' : 'Tutorial')
   $('profile').innerHTML = icon('user') + '<span>' + escape(me.role === 'guest' && !l ? '로그인' : me.name) + '</span>'
   button('profile').disabled = !!l
   $('connection').textContent = '서버 연결됨'
@@ -166,7 +167,7 @@ function render(next) {
   if (invites.length > (prev?.invites.length || 0)) audio.play('invite')
   if (!l) return
   const host = me.id === l.host
-  pixelSetting.disabled = !host || next.pixelEvent !== 'optional'
+  pixelSetting.disabled = !host || pixelMenu !== 'optional'
   if (!host || changed || prev?.lobby?.host !== l.host) pixelSetting.checked = !!l.settings.pixel
   $('code').textContent = l.code
   $('total').textContent = l.players.length + ' / 6'

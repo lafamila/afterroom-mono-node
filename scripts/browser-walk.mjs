@@ -2,6 +2,15 @@
 // Navigation helpers keep the tests independent of frame pacing under SwiftShader.
 export const state = (page) => page.evaluate(() => fetch('/api/state').then((r) => r.json()))
 
+// Exercise the launch UI in this test page without changing the public build.
+export function previewPixelMenu(page) {
+  return page.addInitScript(() => {
+    document.addEventListener('readystatechange', () => {
+      document.getElementById('shell').dataset.pixelMenu = 'true'
+    }, { once:true })
+  })
+}
+
 // A delayed browser response while holding a key can carry the camera past
 // the target. Release it before checking the position acknowledged by the game.
 export async function moveUntil(page, key, until) {

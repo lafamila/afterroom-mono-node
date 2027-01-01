@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { gameServer } from '../server/http.mjs'
-import { state } from './browser-walk.mjs'
+import { previewPixelMenu, state } from './browser-walk.mjs'
 
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE_PATH || 'playwright-core')
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader'] })
@@ -24,6 +24,7 @@ async function exercise(pixel) {
   const base = 'http://127.0.0.1:' + server.address().port
   now = undefined
   await page.clock.install()
+  if (pixel) await previewPixelMenu(page)
   await page.goto(base)
   await page.waitForSelector('#connection.online')
   await page.click(pixel ? '#pixel-tutorial' : '#tutorial')
