@@ -1,0 +1,27 @@
+art_source: host_image
+route: image_gen
+model: not reported
+estimateUsd: not reported
+source: pixel-room.png
+runtime: public/pixel/room.png
+layout: wall at (0,0) 288x64; door 0..3 at (36 * style,64) 36x58; floor at (0,122) 288x72.
+
+Create a clean TOP-DOWN pixel art ENVIRONMENT TILESET texture asset for my original Korean liminal co-op game. A 3:2 landscape image. A flat pixel graphics atlas with exactly THREE horizontal strips, equally tall. Full bleed to the edges. No writing, no captions, no labels, no people, no UI, no furniture. Crisp meticulously hand-placed pixels as for classic 16-bit adventure games. Limited muted ochre, warm dirty yellow, brass, teal and espresso dark ink palette. No perspective, no vanishing points, NOT an isometric illustration. This is source art for direct sprite extraction. The canvas has a 384 by 256 logical pixel feel enlarged with nearest-neighbor.
+TOP THIRD is a single long FRONT ELEVATION of a grungy yellow wallpaper wall of a 1980s abandoned office / Backrooms. It occupies the entire top third's width and height. Faded geometric damask clover patterns, narrow seams, dark wooden skirting along bottom edge and dark cutaway trim along the top. Worn, oxidized, little damp stains. A couple of isolated horizontal fluorescent wall lights with warm pale highlights spaced across the long wall, open space between. No doors in this top strip.
+MIDDLE THIRD: an asset lineup of FOUR closed door sprites in a single row left to right. Each doorway is shown entirely, in straight FRONT ELEVATION, NOT slanted, opening is fully closed. Exactly evenly spaced and centered in their four equal slots with a gap. Each sits on a FLAT SOLID MAGENTA #ff00ff chroma-key background, with no wall and no floor, including magenta between doors. Identical size, aligned foot-level, occupy 90% of the height. Each with a slim dark thick doorframe and a handle. First a walnut panel door with a brass lever, second a vintage green industrial steel door with a little dark textured wired glass panel, third an old yellowed off-white utility door with a vent, fourth a deep weathered red fire door with horizontal pushbar. No signs or letters.
+BOTTOM THIRD: one rectangular continuous uninterrupted TOP DOWN carpet texture filling this region. Muted golden honey-yellow industrial carpet with subtle slightly darker flecks of weave, faded evenly spaced squares of carpet tiles and restrained signs of water damage. Must be evenly lit without shadows, no wall or other objects whatsoever in this strip. Keep it very low contrast. The three strips touch, zero whitespace, zero borders. Make a professional production-ready original game tileset, understated atmospheric art with bold readable clusters of pixels.
+
+art_source: host_image
+route: image_gen
+model: not reported
+estimateUsd: not reported
+source: pixel-finishes.png
+runtime: public/pixel/room.png
+layout: 4 wall/floor pairs, each 288x136. The first row begins at 194.
+
+A high quality original 16-bit pixel art game asset atlas for a top-down horror RPG set in a forgotten empty commercial complex. Landscape 3:2 aspect ratio, 1536x1024. A precise modular contact sheet of FOUR interior wall-and-floor tile kits arranged in a 2 by 2 GRID of equal large rectangles. No padding, no borders. Each of the FOUR quadrants is identical in composition: its top half is the flat front elevation of an uninterrupted interior WALL including baseboard, and the bottom half is the straight overhead texture of its FLOOR covering. Wall occupies exactly 50% of its quadrant's height, floor exactly the bottom 50%. Absolutely no perspective, no vanishing lines or angling, no corners. Orthographic straight-on. Everything tiles seamlessly horizontally at outer edges. Professional crafted pixel clusters, painterly dithered atmosphere with dark wood cutaway edges, no smooth vector shapes.
+TOP LEFT quadrant: eerie disused municipal swimming pool changing room: old desaturated sage-green square glazed ceramic WALL tiles, a cracked border stripe and two old glowing horizontal fluorescent lights set at the one-quarter and three-quarter points. Matching mint grey tiny square mosaic FLOOR tiles with subtle darker grout and small water stains.
+TOP RIGHT quadrant: 1980s hotel hallway. Warm oxblood and burnt orange faded vertical striped WALL paper with dark wooden wainscot, two softly illuminated small amber brass wall sconces at the one-quarter and three-quarter points. Rusty muted gold patterned fitted CARPET FLOOR with faded small diamond motifs.
+BOTTOM LEFT quadrant: underground utility facility. Washed out taupe ribbed concrete WALL panels with aged ochre utility piping running horizontally near the ceiling and two inset pale lights set at the one-quarter and three-quarter points. Industrial grayish-brown concrete FLOOR tiles with subtle fine cracks and wear, medium brightness, not black.
+BOTTOM RIGHT quadrant: retro empty office reception. Dusty blue teal and beige WALL with horizontal wooden trim and two milky white horizontal glass strip lights at the one-quarter and three-quarter points. Pale desaturated greenish old linoleum FLOOR of alternating slightly different faded pale squares.
+NO doors, NO text, NO signs, NO lettering, NO furniture, NO vents in the ground, NO objects, NO characters anywhere. Floors lit evenly without any baked shadows. Four flat modular horizontal strips of wall/floor, all at equal height in each column. Visually rich and readable at low resolution.

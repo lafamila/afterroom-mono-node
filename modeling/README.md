@@ -86,3 +86,20 @@ npm run test:help
 ```
 
 [guide_previews.py](guide_previews.py)는 웹에서 사용하는 삼각형, 법선, 색상을 Blender로 가져와 소품별로 현재·과거의 각도와 배율을 맞춘다. 기본 상태의 소품 12쌍을 [public/guide-items](../public/guide-items)와 그 아래 `past/`의 320×240 투명 PNG에 덮어쓴다. 이 작업은 게임 메시와 Blender 원본을 수정하지 않는다. 웹 서버는 저장된 이미지를 그대로 제공한다.
+
+## 도트 탐사 에셋
+
+다음 명령은 저장소 루트에서 실행한다. 재생성하면 `public/pixel/`의 대응 PNG를 교체한다. 웹에서 플레이할 때는 완성된 파일만 필요하다.
+
+```sh
+node modeling/pixel_explorer.mjs
+python3 modeling/pixel_props.py
+sh modeling/pixel-room.sh
+node --test tests/pixel-explorer.test.mjs tests/pixel-props.test.mjs tests/pixel-field.test.mjs
+npm run test:pixel-render
+```
+
+- **탐사원**은 기존 방호복 메시와 손, 걸음걸이, 제스처를 [직교 투영](pixel_explorer.mjs)한다. 팔방향 상체와 다리를 따로 저장해 물건을 들고 걷거나 달리면서도 감정표현을 할 수 있다. `--proof` 뒤에 기존 폴더를 지정하면 자세 비교 시트를 추가로 만든다.
+- **소품**은 [현재·과거 게임 메시를 픽셀 단위로 변환](pixel_props.py)한다. 두 시대 각각 기본 12종과 열린 서랍, 빈 캔, 전원·전화벨·칠판 기록 수에 해당하는 모습을 포함한다. 두 생성기는 Node 24 또는 Python 3 표준 라이브러리를 사용한다.
+- **방과 문**은 이미지 생성 도구로 제작한 [벽지·문·카펫](pixel-room.png)과 [추가 재질](pixel-finishes.png)을 [FFmpeg로 분리·배치](pixel-room.sh)한다. [원본 프롬프트와 배치](pixel-room.txt)를 함께 보존한다. 실제 바닥과 통로는 서버가 제공한 사각형 합집합을 그대로 쓰며 동·서·남·북 벽의 스프레이 위치는 3D와 같은 좌표로 계산한다.
+- **글꼴**은 이민서의 [Galmuri](https://github.com/quiple/galmuri) 14와 11 Bold를 사용한다. WOFF2 파일과 함께 [SIL Open Font License 1.1](../public/pixel/OFL.txt)을 배포한다.
