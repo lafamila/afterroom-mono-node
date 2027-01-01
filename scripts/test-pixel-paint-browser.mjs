@@ -35,7 +35,7 @@ async function open(touch) {
   async function useCan() {
     if (touch) await page.tap('#pixel-hand')
     else await page.keyboard.press('r')
-    await press('#pixel-talk [data-key=KeyR]')
+    assert.equal(await page.isVisible('dialog[open] #pixel-talk'),false)
   }
   async function closePaint() {
     if (touch) await page.tap('#close')

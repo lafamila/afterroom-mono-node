@@ -9,7 +9,7 @@ import { deadlineEffects } from './graphics/deadline.mjs'
 import { faceTarget, pixelMotion } from './pixel/field.mjs'
 import { createPixelScene } from './pixel/scene.mjs'
 import { createPixelPaint } from './pixel/paint.mjs'
-import { createTalk } from './pixel/talk.mjs'
+import { createTalk, itemShortcuts } from './pixel/talk.mjs'
 
 const isExplorer = item => !item.kind && 'name' in item
 
@@ -29,7 +29,13 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
   const overhead = $('pixel-view')
   const pixelScene = createPixelScene(overhead, pixelFailure)
   const paint = createPixelPaint({ $, open, close, audio, toast, send })
-  const talk = createTalk({ $, open, close, portrait:pixelScene.portrait, choices, select:interact })
+  const talk = createTalk({
+    $, close, portrait:pixelScene.portrait, choices, select:interact,
+    open(title, body) {
+      clear()
+      open(title, body)
+    },
+  })
   let pixel = false, pushId, handIcon
   let spray = createSprayer(canvas, camera, audio, send)
   let aiming = false
@@ -396,7 +402,11 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     if (pixel) {
       target = faceTarget(game, camera)
       if (pushId && (target?.id !== pushId || distance(camera,target) > kinds[target.kind].radius + 1)) pushId = null
-      promptActions('hint', target ? [['E', pushId ? '밀기 중지' : isExplorer(target) ? '말 걸기' : '조사']] : [])
+      if (!target) return promptActions('hint', [])
+      if (pushId) return promptActions('hint', [['E','밀기 중지']])
+      const direct = itemShortcuts(target, choices(target,false))
+      const label = isExplorer(target) ? '말 걸기' : direct[0]?.[1] ?? '조사'
+      promptActions('hint', direct.length > 1 ? direct : [['E',label]])
       return
     }
     let best = Infinity,
@@ -428,7 +438,8 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     if (found) {
       const use = useLabel(found)
       if (use) actions.push([inHand ? 'R' : 'E', use])
-      if (inHand) return [...actions, ['Q', '내려놓기']]
+      // Q and the touch drop button are always separate from using an item.
+      if (inHand) return actions
       const spec = kinds[found.kind]
       if (found.kind === 'board' && canRecordBoard(camera.held)) actions.push(['F', '탐사일지 기록'])
       if (spec?.portable && !camera.held) actions.push(['F', '들기'])
@@ -756,7 +767,6 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     const held = code === 'KeyR'
     const item = explicit ?? (held ? camera.held : faceTarget(game, camera))
     if (!item) return toast(held ? '손에 든 물건이 없다.' : '눈앞에 잡히는 것이 없다.')
-    clear()
     if (!held) {
       camera.yaw = Math.atan2(item.x - camera.x, camera.z - item.z)
       turn = true
@@ -769,7 +779,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     } finally {
       transit = false
     }
-    if (pixel && active()) talk.show(game, item, held, code)
+    if (pixel && active()) return talk.show(game, item, held, code)
   }
 
   async function interact(code, selected = null) {

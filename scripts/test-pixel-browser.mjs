@@ -107,6 +107,12 @@ async function select(page, key, type) {
   return (await action(page, type, () => page.click(choice(key)))).game
 }
 
+async function immediate(page, type, input) {
+  const { game } = await action(page, type, input)
+  assert.equal(await page.isVisible('dialog[open] #pixel-talk'), false, type + ' should take one input')
+  return game
+}
+
 async function practice(page, button) {
   await page.click(button)
   await page.waitForSelector('#tutorial-help')
@@ -151,8 +157,7 @@ async function tutorial(page) {
   assert.equal(opened.objects.find(o => o.kind === 'cabinet').content.kind, 'clock')
   await talk(page, 'Space')
   assert.equal((await select(page, 'F', 'take')).me.held.kind, 'clock')
-  await talk(page, 'r')
-  assert.equal((await select(page, 'R', 'toggle')).me.held.on, true)
+  assert.equal((await immediate(page, 'toggle', () => page.keyboard.press('r'))).me.held.on, true)
   await talk(page)
   const stored = await select(page, 'F', 'store')
   assert.equal(stored.me.held, null)
@@ -167,11 +172,9 @@ async function tutorial(page) {
   await walkTo(page, 0, 3.6)
   await walkTo(page, 0, .6)
   await face(page, 1.45, .6, Math.PI / 2)
-  await talk(page)
-  assert.equal((await select(page, 'F', 'pickup')).me.held.kind, 'spray')
+  assert.equal((await immediate(page, 'pickup', () => page.keyboard.press('e'))).me.held.kind, 'spray')
   await face(page, 5.05, .6, Math.PI / 2)
-  await talk(page, 'r')
-  await page.click(choice('R'))
+  await page.keyboard.press('r')
   await page.waitForSelector('#pixel-paint-canvas:visible')
   await page.keyboard.press('Escape')
   await page.waitForSelector('#pixel-paint-canvas', { state: 'hidden' })
@@ -182,9 +185,9 @@ async function tutorial(page) {
   await talk(page)
   assert.equal((await select(page, 'E', 'door')).room.goal, true)
   await face(page, 0, 0, Math.PI)
-  await talk(page)
+  await page.getByRole('button',{name:'전화 받기'}).waitFor()
   await shot(page, 'desktop-phone')
-  assert.equal((await select(page, 'E', 'answer')).result, 'win')
+  assert.equal((await immediate(page, 'answer', () => page.keyboard.press('e'))).result, 'win')
   await page.getByText('Tutorial 완료').waitFor()
   await page.click('#quit')
   await page.waitForSelector('#home:visible')
@@ -278,8 +281,8 @@ async function sideRooms(page) {
   await select(page,'E','toggle')
   await walkTo(page,1,0)
   await face(page,4.6,0,Math.atan2(1.2,1))
-  await talk(page)
-  const unlocked = await select(page,'E','toggle')
+  await shot(page,'tutorial-lamp')
+  const unlocked = await immediate(page,'toggle',() => page.keyboard.press('Space'))
   assert.equal(unlocked.room.doors.length,3)
   assert.ok(unlocked.room.doors.every(door => !door.locked))
   await face(page,8,0,Math.PI/2)
@@ -296,6 +299,30 @@ async function sideRooms(page) {
   await act(page,'leave')
   await page.waitForSelector('#home:visible')
   console.log('Locked door, click-to-interact, both switches and four transitions through two eras passed.')
+}
+
+async function radio(page, touch) {
+  await page.click('#pixel-tutorial')
+  await page.click('#help-start')
+  await pixel(page)
+  await walkTo(page,0,.6)
+  await face(page,-1.55,.6,-Math.PI/2)
+  const use = '#hint [data-key=KeyE]', pickup = '#hint [data-key=KeyF]'
+  await page.locator(use).filter({hasText:'전원'}).waitFor()
+  await page.locator(pickup).filter({hasText:'들기'}).waitFor()
+  await shot(page, touch ? 'touch-radio' : 'desktop-radio')
+  const radio = g => g.objects.find(o => o.kind === 'radio')
+  const before = radio((await state(page)).game).on
+  const toggled = await immediate(page, 'toggle', () => touch ? page.tap(use) : page.keyboard.press('e'))
+  assert.equal(radio(toggled).on, !before)
+  assert.equal(toggled.me.held,null)
+  const taken = await immediate(page,'pickup',() => touch ? page.tap(pickup) : page.keyboard.press('f'))
+  assert.equal(taken.me.held.kind,'radio')
+  const held = await immediate(page,'toggle',() => touch ? page.tap('#pixel-hand') : page.keyboard.press('r'))
+  assert.equal(held.me.held.on,before)
+  assert.equal((await immediate(page,'drop',() => touch ? page.tap('#drop') : page.keyboard.press('q'))).me.held,null)
+  await act(page,'leave')
+  await page.waitForSelector('#home:visible')
 }
 
 async function switching(page) {
@@ -348,7 +375,10 @@ try {
     const host = await open()
     await tutorial(host)
     await sideRooms(host)
-    await multiplayer(host, await open(true))
+    const peer = await open(true)
+    await radio(host,false)
+    await radio(peer,true)
+    await multiplayer(host, peer)
   })
   await run({ AFTERROOM_PIXEL_ROOMS: '1' }, async () => switching(await open(false, true)))
   await run({ AFTERROOM_PIXEL_EVENT:'on' }, async () => {

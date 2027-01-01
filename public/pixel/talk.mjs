@@ -1,5 +1,19 @@
 import { kinds, reachable } from '../rules.mjs'
 
+// Portable switches expose power and pickup side by side.
+export function itemShortcuts(item, actions) {
+  const spec = kinds[item.kind]
+  if (!spec) return []
+  return actions.length === 1 || (spec.portable && spec.switchable) ? actions : []
+}
+
+function currentTarget(game, target, held) {
+  const item = held ? game.me.held : [...game.objects, ...game.room.doors, ...game.players]
+    .find(value => value.id === target.id)
+  if (item?.id !== target.id || (!held && !reachable(game.room, game.me, item))) return null
+  return item
+}
+
 const descriptions = {
   lamp: '갓 아래로 가느다란 스위치가 늘어져 있다.',
   fridge: '차가운 철판에 손자국이 남아 있다.',
@@ -40,9 +54,8 @@ export function createTalk({ $, open, close, portrait, choices, select }) {
   function refresh(game, initial = '') {
     if (!focus || !dialog.open || !$('pixel-talk')) return
     // Another explorer (including one in the past) may move this object.
-    const item = inHand ? game.me.held : [...game.objects, ...game.room.doors, ...game.players]
-      .find(value => value.id === focus.id)
-    if (item?.id !== focus.id || !inHand && !reachable(game.room, game.me, item)) {
+    const item = currentTarget(game, focus, inHand)
+    if (!item) {
       focus = null
       close()
       return
@@ -77,7 +90,16 @@ export function createTalk({ $, open, close, portrait, choices, select }) {
     highlight(Math.max(0, buttons.findIndex(button => button.dataset.key === initial)))
   }
 
-  function show(game, item, held, initial) {
+  function show(game, target, held, initial) {
+    const item = currentTarget(game, target, held)
+    if (!item) return
+    const direct = itemShortcuts(item, choices(item, held))
+    if (direct.length) {
+      const action = initial === 'KeyE' && direct.length === 1
+        ? direct[0] : direct.find(([key]) => 'Key'+key === initial)
+      if (action) return select('Key'+action[0],item)
+      return
+    }
     focus = item
     inHand = held
     fingerprint = null

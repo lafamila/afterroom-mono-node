@@ -140,6 +140,7 @@
   min-height: 42px;
 }
 .pixel-mode #hint button::before { content: 'E'; font: 14px var(--px-label); }
+.pixel-mode #hint button[data-key="KeyF"]::before { content: 'F'; }
 .pixel-mode #play #pixel-hand {
   left: 24px;
   bottom: 76px;
@@ -250,6 +251,11 @@
   .pixel-mode #play #pixel-keys { display: none; }
   .pixel-mode #play > :is(#room, #pool, #progress, #practice) { font-size: 14px; }
   .pixel-mode #hint { right: max(20px, env(safe-area-inset-right)); left: auto; bottom: 100px; }
+  .pixel-mode #hint:has([data-key="KeyF"]) {
+    flex-direction: column;
+    gap: 10px;
+    bottom: max(38px, calc(env(safe-area-inset-bottom) + 10px));
+  }
   .pixel-mode #hint button::before, .pixel-mode #pixel-hand::after { display: none; }
   .pixel-mode #hint button { min-width: 82px; min-height: 52px; }
   .pixel-mode #play #pixel-hand { top: 63px; bottom: auto; left: 17px; padding: 0 3px; min-height: 42px; }
