@@ -1,17 +1,17 @@
 import { clamp } from './rules.mjs'
+import { comparePages } from './journal-comparison.mjs'
 import { createMap, roomLimit } from './journal-map.mjs'
-import { half, grid, ports, freePlace, fitView, zoomAt } from './journal-layout.mjs'
-import { journalPage, roomHTML, linesHTML, toolsHTML, roomTools, routeTools } from './journal-view.mjs'
+import { half, freePlace, fitView, zoomAt } from './journal-layout.mjs'
+import { journalPage, drawPaper, paintPaper, previewRoom, toolsHTML, roomTools, routeTools } from './journal-view.mjs'
 
 const storageKey = 'afterroom.journal.v1'
 const origin = () => ({ x: 0, y: 0, zoom: 1 })
 
-export function createJournal({ $, open, close, audio }) {
+export function createJournal({ $, open, close, audio, toast }) {
   let scope, map = createMap(), view = origin()
-  let chosen, mode, board, plane, pins, cancelInput, anchor, resize
+  let chosen, mode, board, plane, pins, cancelInput, anchor, resize, comparison, personalView
 
-  // Only the match identity enters the notebook. No live room, seed or other
-  // player's notes are available to the editor or included in an action.
+  // Peer pages and cursors stay out of the editor's history and local save.
   function start(player, lobby, started) {
     if (board) detach()
     scope = JSON.stringify([player, lobby, started])
@@ -27,13 +27,18 @@ export function createJournal({ $, open, close, audio }) {
   }
 
   function save() {
-    try { sessionStorage.setItem(storageKey, JSON.stringify({ scope, data: map.data, view })) }
+    try { sessionStorage.setItem(storageKey, JSON.stringify({ scope, data: map.data, view: personalView ?? view })) }
     catch { /* The open game still keeps its map if browser storage is blocked. */ }
   }
 
   function detach() {
     cancelInput?.(false)
     cancelInput = null
+    if (comparison) {
+      view = personalView
+      comparison.onClose()
+      comparison = personalView = null
+    }
     resize?.disconnect()
     resize = anchor = null
     $('journal')?.remove()
@@ -58,13 +63,8 @@ export function createJournal({ $, open, close, audio }) {
   }
 
   function paintView() {
-    const { x, y, zoom } = view
-    const cell = grid * zoom
-    plane.style.transform = `scale(${zoom}) translate(${-x}px,${-y}px)`
-    plane.classList.toggle('jn-overview', zoom < .62)
-    board.style.setProperty('--step', cell * Math.ceil(8 / cell) + 'px')
-    board.style.backgroundPosition = `calc(50% - ${x * zoom}px) calc(50% - ${y * zoom}px)`
-    $('jn-scale').textContent = Math.round(zoom * 100) + '%'
+    paintPaper(board, plane, view, $('jn-scale'))
+    comparison?.positionCursor()
     placeTools()
   }
 
@@ -91,6 +91,8 @@ export function createJournal({ $, open, close, audio }) {
         // Keep the room number available as a drag handle at the top edge.
         const besideNumber = anchor.topDoor ? x + 25 * view.zoom : x - r + 43 * view.zoom
         if (x - r > bw + 12) left = x - r - bw - 7
+        else if (x + r + bw + 12 <= w) left = x + r + 7
+        else if (comparison && view.zoom < .55) top = y + r + 7
         else if (besideNumber + bw <= w - 5) left = besideNumber
         else {
           left = x - r
@@ -137,49 +139,12 @@ export function createJournal({ $, open, close, audio }) {
     bar.hidden = !anchor
   }
 
-  // Only the covered rooms need a stacking context. Keep the front room's
-  // pins above the shared SVG, and the condition lines above its paper.
-  function stackRooms(front) {
-    const order = map.data.stack.map(roomById)
-    const covered = new Set()
-    for (const element of plane.querySelectorAll('.jn-room')) {
-      const room = roomById(+element.dataset.room)
-      const group = order.filter(r => Math.abs(r.x - room.x) < 2 * half && Math.abs(r.y - room.y) < 2 * half)
-      if (group.length < 2) continue
-      element.classList.add('jn-stacked')
-      const top = group.find(r => r.id === front) ?? group.at(-1)
-      const index = group.indexOf(room)
-      if (room !== top) {
-        element.style.zIndex = String(order.indexOf(room) - order.length)
-        const above = group.filter((r, i) => r === top || i > index)
-        for (const button of element.querySelectorAll('[data-pin]')) {
-          const pin = pins.get(+button.dataset.pin)
-          if (!above.some(r => Math.abs(pin.x - r.x) <= half && Math.abs(pin.y - r.y) <= half)) continue
-          button.hidden = true
-          covered.add(pin.id)
-        }
-      }
-      const next = group.at(index - 1)
-      const button = document.createElement('button')
-      button.type = 'button'
-      button.className = 'jn-stack'
-      button.dataset.action = 'stack'
-      button.dataset.next = next.id
-      button.title = '겹친 방 바꾸기 · 방 ' + next.number
-      button.setAttribute('aria-label', button.title)
-      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>' + group.length
-      element.append(button)
-    }
-    return covered
-  }
-
   function render(front = undefined) {
     const { rooms, links } = map.data
     const empty = !rooms.length
     const root = $('journal')
-    pins = ports(rooms)
     const add = $('jn-new')
-    root.classList.toggle('jn-empty', empty)
+    root.classList.toggle('jn-empty', empty && !comparison)
     $('jn-intro').hidden = !empty
     const holder = $(empty ? 'jn-intro' : 'jn-head')
     if (add.parentElement !== holder) holder.append(add)
@@ -189,13 +154,13 @@ export function createJournal({ $, open, close, audio }) {
     root.querySelector('[data-action=redo]').disabled = !map.canRedo
     $('jn-zoom').hidden = empty
     $('jn-picker').hidden = mode !== 'object'
-    for (const el of [board, $('jn-head'), $('jn-foot')]) el.inert = mode === 'object'
-    plane.innerHTML = rooms.map(r => roomHTML(r, pins, chosen, mode === 'door')).join('')
-    const covered = stackRooms(front ?? pins.get(chosen)?.room.id ?? chosen)
-    const visible = links.filter(l => !covered.has(l.from) && !covered.has(l.to))
-    plane.insertAdjacentHTML('beforeend', linesHTML(rooms, visible, pins, chosen))
+    for (const el of [board, $('jn-head'), $('jn-foot'), $('jn-peer'), $('jn-zoom')]) {
+      if (el) el.inert = mode === 'object'
+    }
+    const paper = drawPaper(plane, map.data, chosen, mode === 'door', front)
+    pins = paper.pins
     $('jn-actions').innerHTML = toolsHTML(map.data, pins, chosen, mode === 'door')
-    renderTools(visible)
+    renderTools(paper.visible)
     paintView()
   }
 
@@ -330,6 +295,7 @@ export function createJournal({ $, open, close, audio }) {
 
   function keydown(e) {
     if (e.isComposing || e.altKey || e.repeat) return
+    if (e.target.closest?.('#jn-peer') && e.code !== 'Escape' && e.code !== 'KeyM') return
     if (e.code === 'Escape' && cancelInput?.()) {
       e.preventDefault()
       return
@@ -356,7 +322,11 @@ export function createJournal({ $, open, close, audio }) {
     }
   }
 
-  function bindInput() {
+  function bindInput(other = null) {
+    const surface = other?.board ?? board
+    const sheet = other ? $('jn-peer') : $('journal')
+    const camera = () => other?.view ?? view
+    const track = (at = null, drag = null, linger = false) => comparison?.point(!other, at, drag, linger)
     const fingers = new Map()
     let drag, moved, pinch, frameId
     const span = () => {
@@ -364,7 +334,7 @@ export function createJournal({ $, open, close, audio }) {
       return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, length: Math.hypot(a.x - b.x, a.y - b.y) || 1 }
     }
     const point = e => {
-      const rect = board.getBoundingClientRect()
+      const rect = surface.getBoundingClientRect()
       return { x: e.clientX - rect.left - rect.width / 2, y: e.clientY - rect.top - rect.height / 2 }
     }
 
@@ -380,9 +350,9 @@ export function createJournal({ $, open, close, audio }) {
     }
     function preview(time) {
       frameId = null
-      if (!drag?.room || !board.isConnected || !$('dialog').open) return
+      if (!drag?.room || !surface.isConnected || !$('dialog').open) return
       const p = fingers.get(drag.id)
-      const vx = edge(p.x, board.clientWidth), vy = edge(p.y, board.clientHeight)
+      const vx = edge(p.x, surface.clientWidth), vy = edge(p.y, surface.clientHeight)
       if (vx || vy) {
         const step = .45 * clamp(time - drag.time, 0, 50) / view.zoom
         view = { x: view.x + vx * step, y: view.y + vy * step, zoom: view.zoom }
@@ -390,13 +360,9 @@ export function createJournal({ $, open, close, audio }) {
         frameId = requestAnimationFrame(preview)
       }
       drag.time = time
-      const { x, y } = position(p)
-      drag.element.style.left = x - half + 'px'
-      drag.element.style.top = y - half + 'px'
-      const { rooms, links } = map.data
-      if (!links.length) return
-      const next = rooms.map(r => r === drag.room ? { ...r, x, y } : r)
-      plane.querySelector('.jn-lines').outerHTML = linesHTML(next, links, ports(next), chosen)
+      const moving = { id:drag.room.id, ...position(p) }
+      track(p, moving)
+      previewRoom(plane, drag.element, map.data, moving, chosen)
     }
 
     function resetDrag(redraw) {
@@ -408,9 +374,10 @@ export function createJournal({ $, open, close, audio }) {
       }
       drag = null
     }
-    cancelInput = (redraw = true) => {
+    function cancelGestures(redraw = true) {
+      track()
       if (!fingers.size) return false
-      for (const id of fingers.keys()) if (board.hasPointerCapture(id)) board.releasePointerCapture(id)
+      for (const id of fingers.keys()) if (surface.hasPointerCapture(id)) surface.releasePointerCapture(id)
       fingers.clear()
       resetDrag(redraw)
       pinch = null
@@ -418,25 +385,31 @@ export function createJournal({ $, open, close, audio }) {
       return true
     }
 
-    $('journal').onclick = e => {
-      if (fingers.size || (moved && e.detail && board.contains(e.target))) return
+    sheet.onclick = e => {
+      if (other) e.stopPropagation()
+      if (fingers.size || (moved && e.detail && surface.contains(e.target))) return
+      if (other) return other.click(e.target)
       click(e.target, e.detail && e.target.closest('.jn-route') ? point(e) : null)
     }
-    board.onwheel = e => {
-      if (!map.data.rooms.length) return
+    surface.onwheel = e => {
+      if (other ? !other.view : !map.data.rooms.length) return
       e.preventDefault()
       if (fingers.size) return
-      zoom(Math.exp(-clamp(e.deltaY, -140, 140) * .002), point(e))
+      const factor = Math.exp(-clamp(e.deltaY, -140, 140) * .002)
+      if (other) other.zoom(factor, point(e))
+      else zoom(factor, point(e))
+      track(point(e))
     }
-    board.onpointerdown = e => {
+    surface.onpointerdown = e => {
       if (e.button) return
       if (!fingers.size) moved = false
-      if (!map.data.rooms.length) return
       const p = point(e)
+      track(p)
+      if (other ? !other.view : !map.data.rooms.length) return
       fingers.set(e.pointerId, p)
-      const target = e.target.closest('button, [data-link]') ?? board
+      const target = e.target.closest(other ? 'button, .jn-room' : 'button, [data-link]') ?? surface
       if (fingers.size > 1) {
-        for (const id of fingers.keys()) board.setPointerCapture(id)
+        for (const id of fingers.keys()) surface.setPointerCapture(id)
         resetDrag(true)
         moved = true
         pinch = span()
@@ -447,26 +420,32 @@ export function createJournal({ $, open, close, audio }) {
       // pick up the paper underneath it rather than pan the entire map.
       const element = target.closest('.jn-room') ?? (target.hasAttribute('data-link')
         ? document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.jn-room')) : null)
-      const room = element && !mode && !target.matches('.jn-stack') ? roomById(+element.dataset.room) : null
-      drag = { id: e.pointerId, start: p, room, element, view }
+      const room = !other && element && !mode && !target.matches('.jn-stack') ? roomById(+element.dataset.room) : null
+      drag = { id: e.pointerId, start: p, room, element, view:camera() }
     }
 
-    board.onpointermove = e => {
-      if (!fingers.has(e.pointerId)) return
+    surface.onpointermove = e => {
       const p = point(e)
+      if (!fingers.has(e.pointerId)) return track(p)
+      if (!drag?.room || !moved) track(p)
       fingers.set(e.pointerId, p)
       if (pinch && fingers.size === 2) {
         const next = span()
-        view = zoomAt(view, scale(next.length / pinch.length), pinch, next)
+        const factor = next.length / pinch.length
+        if (other) other.zoom(factor, pinch, next)
+        else {
+          view = zoomAt(view, scale(factor), pinch, next)
+          paintView()
+        }
         pinch = next
-        return paintView()
+        return track(next)
       }
       if (!drag) return
       const dx = p.x - drag.start.x, dy = p.y - drag.start.y
       if (!moved) {
         if (Math.hypot(dx, dy) < 5) return
         moved = true
-        board.setPointerCapture(e.pointerId)
+        surface.setPointerCapture(e.pointerId)
         if (drag.room) {
           drag.time = performance.now()
           drag.element.style.zIndex = ''
@@ -474,14 +453,18 @@ export function createJournal({ $, open, close, audio }) {
         }
       }
       if (!drag.room) {
-        view = { x: drag.view.x - dx / view.zoom, y: drag.view.y - dy / view.zoom, zoom: view.zoom }
+        const { x, y, zoom } = drag.view
+        const next = { x:x - dx / zoom, y:y - dy / zoom, zoom }
+        if (other) return other.paint(next)
+        view = next
         return paintView()
       }
       frameId ??= requestAnimationFrame(preview)
     }
 
-    board.onpointerup = e => {
-      if (!board?.isConnected || !$('dialog').open) return cancelInput?.(false)
+    surface.onpointerup = e => {
+      if (!surface.isConnected || !$('dialog').open) return cancelGestures(false)
+      track(point(e), null, e.pointerType !== 'mouse')
       if (!fingers.delete(e.pointerId)) return
       cancelAnimationFrame(frameId)
       frameId = null
@@ -493,29 +476,50 @@ export function createJournal({ $, open, close, audio }) {
         const { x, y } = snap ?? p
         if (map.move(id, Math.round(x), Math.round(y))) edited(id)
         else render()
-      } else if (moved) save()
+      } else if (moved && !other) save()
       drag = pinch = null
     }
-    board.onpointercancel = e => {
-      if (fingers.has(e.pointerId)) cancelInput()
+    surface.onpointerleave = e => {
+      if (e.pointerType === 'mouse' && !fingers.size) track()
     }
-    board.onlostpointercapture = e => {
-      // Capture also changes deliberately from an individual pin to the board.
-      if (fingers.has(e.pointerId) && !board.hasPointerCapture(e.pointerId)) cancelInput()
+    surface.onpointercancel = e => {
+      if (fingers.has(e.pointerId)) cancelGestures()
     }
+    surface.onlostpointercapture = e => {
+      // Capture also changes deliberately from an individual pin to the surface.
+      if (fingers.has(e.pointerId) && !surface.hasPointerCapture(e.pointerId)) cancelGestures()
+    }
+    return cancelGestures
   }
 
-  function show() {
+  function show(options = undefined) {
     if (board) detach()
-    open('탐사 수첩', journalPage)
+    open(options ? '탐사일지 비교' : '탐사 수첩', journalPage)
     $('jn-title').append($('content').querySelector('h2'))
     board = $('jn-board')
     plane = $('jn-plane')
-    resize = new ResizeObserver(placeTools)
+    if (options) {
+      personalView = view
+      comparison = comparePages($, options, () => view, (x, y) => {
+        view = { ...view, x, y }
+        paintView()
+      }, toast)
+      view = frame(map.data.rooms)
+    }
+    resize = new ResizeObserver(() => {
+      placeTools()
+      comparison?.positionCursor()
+    })
     resize.observe(board)
-    bindInput()
+    const cancelOwn = bindInput()
+    const cancelOther = comparison && bindInput(comparison)
+    cancelInput = redraw => {
+      const other = cancelOther?.(redraw)
+      return cancelOwn(redraw) || other
+    }
     select(chosen)
     audio.play('pickup', 'notebook', 0, .5)
+    return comparison
   }
-  return { start, show, stop, keydown }
+  return { start, show, stop, keydown, get data() { return map.data } }
 }

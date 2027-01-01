@@ -264,23 +264,25 @@ test('timeout keeps the used item spent but never banks drawer money or awards a
   assert.deepEqual((await user()).wallet, timeout.wallet)
 })
 
-test('shop chalk enables board writing and a recovered clock can be packed and deployed next match', async (t) => {
+test('deploying chalk spends one item without enabling board text and a recovered clock carries over', async (t) => {
   const { client, walkTo, reachPhone } = await fixture(t)
   const user = client()
-  await user('buy', { kind: 'chalk' })
+  const purchase = await user('buy', { kind: 'chalk' })
+  assert.equal(purchase.wallet.items.chalk, 1)
   await user('create')
   await user('settings', { seed: 'rewards/239', minutes: 0, count: 5 })
   await user('loadout', { items: ['chalk'] })
   await user('start')
   await walkTo(user, 0, 0)
   await walkTo(user, 2, 0)
-  const message = { id: '0-board', text: '여기서 기다려' }
-  await user('write', message, 400)
+  const id = '0-board'
+  await user('read', { id }, 400)
+  await user('write', { id, text: '여기서 기다려' }, 400)
   const deployed = await user('deploy', { slot: 0 })
   assert.equal(deployed.game.me.held.kind, 'chalk')
   assert.equal(deployed.wallet.items.chalk, 0)
-  const written = await user('write', message)
-  assert.equal(written.game.objects.find((o) => o.id === message.id).text, message.text)
+  await user('write', { id, text: '분필을 든 상태' }, 400)
+  assert.equal((await user()).game.me.held.id, deployed.game.me.held.id)
   await user('move', { dx: 0, dz: 0, yaw: 0 })
   await user('drop')
   await walkTo(user, 0, 0)

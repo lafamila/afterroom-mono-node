@@ -1,0 +1,259 @@
+/* An invitation is part of the HUD. It never takes control of the camera. */
+#journal-request {
+  position: absolute;
+  z-index: 2;
+  top: max(90px, 14%);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 90vw;
+  background: #191912ed;
+  border-left: 3px solid #dfbe78;
+  box-shadow: 0 4px 14px #13100466;
+  padding: 9px 12px 9px 17px;
+  color: #f6e9c4;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+dialog #journal-request { z-index: 7; }
+#journal-request > div { display: grid; gap: 3px; min-width: 0; margin-right: 12px; }
+#journal-request strong { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#request-status { font-size: 13px; color: #d8c696; white-space: nowrap; }
+#journal-request button {
+  min-height: 44px;
+  white-space: nowrap;
+  padding: 0 10px;
+  color: #f5edd0;
+  touch-action: manipulation;
+}
+#request-accept { background: #67673c; }
+#play:has(#chat:not([hidden])) #journal-request { display: none; }
+#board-records h3 { font-size: 14px; color: #d9c494; font-weight: 650; margin: 28px 0 12px; }
+#board-records div { display: grid; gap: 8px; }
+#board-records button { justify-content: space-between; text-align: left; overflow-wrap: anywhere; }
+#board-records button::after { content: '→'; color: #d9c494; }
+@media (pointer: coarse), (max-width: 760px) {
+  #journal-request { gap: 5px; padding: 7px 9px; top: max(110px, 19%); }
+  #journal-request > div { margin-right: 4px; }
+  #journal-request kbd { display: none; }
+  #journal-request button { min-width: 54px; padding: 0 9px; }
+}
+
+/* A shared spread keeps each sheet's scale and position independent. */
+dialog:has(#journal.jn-comparing) { width: min(1450px, 97vw); height: min(900px, 95dvh); }
+#journal.jn-comparing {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  --binding: 22px;
+}
+.jn-comparing #jn-head, .jn-comparing #jn-foot { grid-column: 1 / -1; }
+.jn-comparing #jn-foot { justify-content: flex-start; }
+.jn-comparing #jn-actions { flex: 1; justify-content: center; }
+.jn-leaf {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 49px minmax(0, 1fr);
+  min-width: 0;
+  background: var(--grain), #cbba87;
+}
+.jn-leaf .jn-paper {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  border-top: 1px solid var(--edge);
+}
+#jn-peer {
+  border-left: 4px double #514a2c;
+  background-color: #bbad80;
+}
+#jn-peer .jn-paper { background-color: #b9ac81; }
+.jn-owner {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  min-width: 0;
+  padding-left: 20px;
+  font-size: 16px;
+}
+#journal .jn-owner strong {
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#jn-mine .jn-owner::before {
+  content: '';
+  width: 5px;
+  height: 17px;
+  background: var(--accent);
+  transform: skew(-18deg);
+}
+#jn-source {
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 13px;
+  white-space: nowrap;
+}
+#jn-source.jn-live {
+  color: #13463e;
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+#jn-source.jn-live::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 100%;
+}
+#jn-authors {
+  height: 36px;
+  width: auto;
+  min-width: 0;
+  max-width: 220px;
+  padding: 0 5px;
+  background: #dacc9b;
+  border: 1px solid var(--edge);
+  color: var(--ink);
+  border-radius: 1px;
+  font-size: 15px;
+  font-weight: 700;
+}
+.jn-leaf .jn-tools {
+  grid-area: 1 / 2;
+  justify-content: center;
+  padding-right: 7px;
+  gap: 0;
+}
+.jn-leaf .jn-tools button {
+  min-width: 41px;
+  min-height: 42px;
+  padding: 0 8px;
+}
+.jn-leaf .jn-tools span { width: 46px; font: 700 13px var(--mono); text-align: center; }
+#jn-peer-empty {
+  position: absolute;
+  top: 49%;
+  width: 100%;
+  text-align: center;
+  color: #5c4c32;
+  font-size: 14px;
+  font-weight: 700;
+  pointer-events: none;
+}
+#jn-peer .jn-room { cursor: grab; }
+#jn-peer .jn-room:active { cursor: grabbing; }
+#jn-peer [inert], #jn-peer [inert] *, #jn-peer .jn-link * { pointer-events: none; }
+.jn-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 7;
+  width: 0;
+  height: 0;
+  color: #124f48;
+  pointer-events: none;
+}
+.jn-cursor > svg {
+  display: block;
+  width: 22px;
+  height: 26px;
+  fill: currentColor;
+  stroke: #fbecbf;
+  stroke-width: 1.6px;
+  filter: drop-shadow(1px 2px 1px #201e1266);
+}
+.jn-cursor span {
+  position: absolute;
+  left: 13px;
+  top: 19px;
+  padding: 4px 8px;
+  background: #124f48;
+  color: #fff5d6;
+  border-radius: 1px;
+  box-shadow: 1px 2px 3px #241c1052;
+  white-space: nowrap;
+  max-width: 122px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 700;
+}
+.jn-flip-x span { left: auto; right: 8px; }
+.jn-flip-y span { top: auto; bottom: 10px; }
+.jn-idle > svg { opacity: .48; }
+.jn-idle > span { opacity: .16; }
+@media (prefers-reduced-motion: no-preference) {
+  .jn-idle > svg, .jn-idle > span { transition: opacity .2s; }
+}
+.jn-outside > svg, .jn-outside > span { display: none; }
+#journal .jn-locate {
+  position: absolute;
+  top: -20px;
+  left: -20px;
+  width: 40px;
+  height: 40px;
+  pointer-events: auto;
+}
+#journal .jn-locate svg {
+  width: 27px;
+  height: 27px;
+  color: #fff5d6;
+  background: #124f48;
+  border: 1px solid #fff5d6;
+  border-radius: 50%;
+  transform: rotate(var(--bearing));
+}
+@media (max-width: 940px) {
+  #journal.jn-comparing { --binding: 12px; }
+  .jn-leaf { grid-template-rows: 44px minmax(0, 1fr); }
+  .jn-owner { padding-left: 9px; font-size: 14px; gap: 7px; }
+  #jn-peer { border-left-width: 3px; }
+  #jn-source { font-size: 12px; }
+  .jn-leaf .jn-tools button { min-width: 36px; min-height: 38px; }
+  .jn-comparing #jn-foot { display: flex; padding: 0 10px; gap: 4px; }
+}
+@media (max-width: 720px) {
+  dialog:has(#journal.jn-comparing) { width: 99vw; height: 98dvh; border: 2px solid #2b2619; }
+  #journal.jn-comparing {
+    --binding: 4px;
+    grid-template-rows: var(--bar) minmax(0, 1fr) 52px;
+  }
+  .jn-leaf { grid-template-rows: 41px minmax(0, 1fr) 44px; }
+  .jn-leaf .jn-tools { grid-area: 3 / 1 / 4 / -1; padding: 0; border-top: 1px solid var(--edge); }
+  .jn-leaf .jn-tools button { min-width: 40px; min-height: 42px; }
+  .jn-leaf .jn-tools span { font-size: 12px; width: 40px; }
+  .jn-owner { grid-column: 1 / -1; padding: 0 7px; }
+  #jn-peer-empty { font-size: 12px; }
+  #jn-authors { font-size: 16px; padding-left: 2px; }
+  #journal.jn-comparing #jn-context button { padding: 0 6px; font-size: 12px; min-width: 48px; }
+  .jn-comparing .jn-room-tools svg { display: none; }
+  .jn-comparing #jn-new { padding: 0 11px; }
+  #journal.jn-comparing #jn-intro #jn-new { padding: 0 13px; min-height: 44px; font-size: 14px; }
+  .jn-comparing #jn-foot { padding: 0 4px; }
+  .jn-comparing #jn-actions :is(.jn-legend, span:not([class])) { font-size: 12px; }
+  .jn-comparing #jn-actions .jn-legend { margin: 0; gap: 3px; }
+  .jn-comparing #jn-actions .jn-legend::before { width: 13px; }
+  .jn-comparing #jn-actions button { min-width: 36px; padding: 0 5px; }
+  .jn-comparing #jn-actions:has(.jn-options) { gap: 2px; }
+  .jn-comparing #jn-head { padding-right: 52px; gap: 7px; }
+  .jn-comparing #jn-title img { display: none; }
+  .jn-comparing #jn-title h2 { font-size: 15px; }
+}
+@media (max-width: 395px) {
+  .jn-comparing #jn-foot:has(.jn-options) > .jn-tools { display: none; }
+  #jn-peer:has(select:not([hidden])) #jn-source { display: none; }
+}
+@media (max-height: 530px) and (orientation: landscape) {
+  #journal.jn-comparing #jn-context button { padding: 0 7px; font-size: 12px; }
+  .jn-comparing .jn-room-tools svg { display: none; }
+  .jn-comparing .jn-leaf { grid-template-rows: 37px minmax(0, 1fr); }
+  .jn-comparing .jn-leaf .jn-tools { grid-area: 1 / 2; }
+  .jn-comparing .jn-leaf .jn-owner { grid-area: 1 / 1; }
+  .jn-comparing .jn-leaf .jn-tools span { display: none; }
+  .jn-comparing .jn-leaf .jn-tools button { min-height: 36px; }
+  .jn-comparing .jn-print { width: min(70%, 31dvh); }
+}

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createMap } from '../public/journal-map.mjs'
 import { kinds } from '../public/rules.mjs'
 import { Game } from '../server/game.mjs'
 import { generate } from '../server/world.mjs'
@@ -20,7 +21,7 @@ function at(p, target) {
 
 function interact(g, p, item, type, time = start) {
   at(p, item)
-  g.act(p.id, { type, id: item.id, text: type === 'write' ? '통과' : undefined }, time)
+  g.act(p.id, { type, id: item.id, map: type === 'saveBoard' ? createMap().data : undefined }, time)
 }
 
 function visitGate(g, type) {
@@ -71,7 +72,7 @@ test('seeded gate conditions stay private and always have a matching door and us
           assert.ok(kind.portable)
           assert.equal(forward, false)
         } else {
-          assert.ok(!kind.portable && (kind.writable || kind.switchable || item.kind === 'cabinet'))
+          assert.ok(!kind.portable && (kind.switchable || item.kind === 'board' || item.kind === 'cabinet'))
         }
       }
     }
@@ -97,27 +98,29 @@ test('a visible lock rejects direct traversal, remote or unrelated interactions 
   assert.equal(g.closedGate(p), gate)
 })
 
-test('matching board actions and portable keys unlock once and survive dropping the key', () => {
+test('saving a journal or picking up a key unlocks once, including repeat saves and key drops', () => {
   for (const [seed, count, type, action] of [
-    ['test/53', 5, 'use', 'read'], ['test/53', 5, 'use', 'write'],
+    ['test/53', 5, 'use', 'saveBoard'],
     ['alpha', 8, 'carry', 'pickup'],
   ]) {
     const g = game(seed, count), [p, peer] = g.players
-    if(action==='write') {
-      const chalk=g.world.origins.find(o=>o.kind==='chalk')
-      p.room=chalk.room
-      interact(g,p, chalk,'pickup')
-    }
     const { door, item } = visitGate(g, type)
     if (type === 'carry') {
       interact(g, p, item, 'read')
-      assert.equal(doorIn(g.view(p.id, start), door).locked, true)
+    } else {
+      assert.equal(item.kind, 'board')
+      assert.throws(() => interact(g, p, item, 'read'), { status: 400 })
+      assert.throws(() => interact(g, p, item, 'write'), { status: 400 })
     }
+    assert.equal(doorIn(g.view(p.id, start), door).locked, true)
     interact(g, p, item, action)
     if (type === 'carry') {
       Object.assign(p, { x: 0, z: 1.6, yaw: 0 })
       g.act(p.id, { type: 'drop' }, start)
-    } else interact(g, p, item, action)
+    } else {
+      interact(g, p, item, action)
+      assert.equal(g.view(peer.id, start).objects.find(o => o.id === item.id).entries, 1)
+    }
     for (const listener of g.players) {
       const view = g.view(listener.id, start)
       assert.deepEqual(doorIn(view, door), door)
@@ -335,7 +338,7 @@ test('a solo explorer can complete every room count without carrying a side-rout
         if (gate.type === 'wait') now += gate.delay
         else {
           const item = g.objects(p).find(o => o.id === gate.item)
-          const action = item.kind === 'cabinet' ? 'drawer' : kinds[item.kind].writable ? 'read' : 'toggle'
+          const action = item.kind === 'cabinet' ? 'drawer' : item.kind === 'board' ? 'saveBoard' : 'toggle'
           interact(g, p, item, action, now)
         }
       }

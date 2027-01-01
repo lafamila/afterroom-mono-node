@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {createMap} from '../public/journal-map.mjs'
 import {distance, fits, kinds, reachable, speed, walk} from '../public/rules.mjs'
 import {Game} from '../server/game.mjs'
 import {generate} from '../server/world.mjs'
@@ -206,25 +207,40 @@ test('two paths converge on opposite eras, with one-way object and message updat
   assert.deepEqual(g.view(future.id,now+1200).events,[])
 })
 
-test('overwriting a board replaces its contents and carrying a note keeps its text across rooms',()=>{
+test('a board saves one journal per author without chalk and rejects legacy text interactions',()=>{
   const g=game(), [a,b]=g.players
+  const board=approach(g,a,'board')
+  const journal=createMap()
+  const save=p=>g.act(p.id,{type:'saveBoard',id:board,map:journal.data},now)
+  const count=p=>g.view(p.id,now).objects.find(o=>o.id===board).entries
+  assert.equal(count(b)??0,0)
+  assert.throws(()=>g.act(a.id,{type:'read',id:board},now))
+  assert.throws(()=>g.act(a.id,{type:'write',id:board,text:'라디오를 켜세요'},now))
+  assert.deepEqual(save(a),{authors:[]})
+  journal.addRoom(0,0)
+  assert.deepEqual(save(a),{authors:[]})
+  assert.equal(count(b),1)
+
   const chalk=g.world.origins.find(o=>o.kind==='chalk')
   a.room=chalk.room
   pickup(g,a,'chalk')
   a.room=0
-  const board=approach(g,a,'board')
-  g.act(a.id,{type:'write',id:board,text:'라디오를 켜세요'},now)
-  assert.equal(g.view(b.id,now).objects.find(o=>o.id===board).text,'라디오를 켜세요')
-  approach(g,b,'board')
-  g.act(b.id,{type:'read',id:board},now)
-  assert.throws(()=>g.act(b.id,{type:'write',id:board,text:'B'},now))
   Object.assign(a,{x:0,z:1.22,yaw:0})
   g.act(a.id,{type:'drop'},now)
   Object.assign(b,{x:0,z:1.22,yaw:0})
   g.act(b.id,{type:'pickup',id:chalk.id},now)
   approach(g,b,'board')
-  g.act(b.id,{type:'write',id:board,text:'B'},now)
-  assert.equal(g.view(a.id,now).objects.find(o=>o.id===board).text,'B')
+  assert.throws(()=>g.act(b.id,{type:'write',id:board,text:'B'},now))
+  assert.deepEqual(save(b),{authors:[members[0]]})
+  assert.equal(b.held.id,chalk.id)
+  approach(g,a,'board')
+  assert.deepEqual(save(a),{authors:[members[1]]})
+  assert.equal(count(a),2)
+  assert.equal(count(b),2)
+})
+
+test('carrying a notebook keeps its editable text across rooms',()=>{
+  const g=game(), [a,b]=g.players
   const id=pickup(g,a,'notebook')
   g.act(a.id,{type:'write',id,text:'다음 방'},now)
   follow(g,a)

@@ -5,7 +5,8 @@ import { extname } from 'node:path'
 import { Economy } from './economy.mjs'
 import { createAuth } from './auth.mjs'
 import { loginLifetime } from './login-store.mjs'
-import { Game, requireRule } from './game.mjs'
+import { Game } from './game.mjs'
+import { requireRule } from './validation.mjs'
 
 const mime = {
   '.html': 'text/html; charset=utf-8',
@@ -24,13 +25,13 @@ const guest = (secret) => ({
   role: 'guest',
 })
 
-async function payload(req) {
+async function payload(req, limit = 4096) {
   requireRule(req.headers['content-type']?.split(';')[0] === 'application/json', 'JSON 형식이 필요합니다.')
   let data = ''
   req.setEncoding('utf8')
   for await (const chunk of req) {
     data += chunk
-    requireRule(data.length <= 4096, '요청이 너무 큽니다.', 413)
+    requireRule(data.length <= limit, '요청이 너무 큽니다.', 413)
   }
   let body
   try {
@@ -234,6 +235,7 @@ export function gameServer(env = process.env) {
       return
     }
     requireRule(l.game, '시작 전입니다.')
+    requireRule(a.type !== 'saveBoard' && a.type !== 'readBoard', '일지 요청 경로를 확인하세요.')
     l.game.act(s.me.id, a, now)
   }
 
@@ -378,10 +380,10 @@ export function gameServer(env = process.env) {
         }
       }
       let a
-      if (req.method === 'POST' && (path === '/api/action' || path === '/api/friends/requests')) {
+      if (req.method === 'POST' && ['/api/action', '/api/journal', '/api/friends/requests'].includes(path)) {
         const origin = env.PUBLIC_ORIGIN || 'http://' + req.headers.host
         requireRule(req.headers.origin === origin, '출처가 일치하지 않습니다.', 403)
-        a = await payload(req)
+        a = await payload(req, path === '/api/journal' ? 256 * 1024 : 4096)
         validate()
       }
       // Always allow local logout even if the issuer is temporarily unreachable.
@@ -411,6 +413,16 @@ export function gameServer(env = process.env) {
           void auth.connect(s.account).catch(() => {}) // Chat outages must not interrupt an active game.
         }
         return json(state(s))
+      }
+      if (path === '/api/journal' && req.method === 'POST') {
+        const game = s.lobby?.game
+        const now = Date.now()
+        const { started, ...entry } = a
+        requireRule(game && game.started === started, '다른 탐사에서 보낸 요청입니다.', 409)
+        if (a.type === 'saveBoard' || a.type === 'readBoard') return json(game.act(s.me.id, entry, now))
+        game.check(now)
+        requireRule(!game.result, '이미 끝난 탐사입니다.', 409)
+        return json(game.sharing.act(game, s.me.id, entry, now))
       }
       if (path === '/api/friends' || path.startsWith('/api/friends/')) {
         const account = s.account

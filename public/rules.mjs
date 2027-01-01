@@ -5,7 +5,7 @@ export const kinds = {
   fridge: {name:'냉장고', radius:.55, height:1.96, switchable:true, pushable:true},
   radio: {name:'라디오', radius:.3, height:.4, switchable:true, portable:true},
   notebook: {name:'수첩', radius:.24, height:.05, writable:true, portable:true},
-  board: {name:'칠판', radius:1, height:1.95, writable:true},
+  board: {name:'칠판', radius:1, height:1.95},
   clock: {name:'자명종', radius:.18, height:.36, portable:true, switchable:true},
   chair: {name:'의자', radius:.39, height:.9, portable:true},
   cabinet: {name:'서랍장', radius:.55, height:1.4, pushable:true},
@@ -15,7 +15,6 @@ export const kinds = {
 export const smallItems = ['spray','notebook','clock','radio','chalk','mobile']
 export const sprayCapacity = 12
 export const doorRattleSeconds = .46
-export const canWrite = (item, held) => kinds[item.kind].writable && (item.kind!=='board'||held?.kind==='chalk')
 export const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)
 export const clamp = (x,min,max) => Math.max(min,Math.min(max,x))
 export const speed = run => run ? 5.4 : 2.85

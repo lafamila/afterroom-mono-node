@@ -162,6 +162,52 @@ function tile(ctx, type) {
   }
 }
 
+// A fixed journal emblem, never a preview of the explorers' actual notes or route.
+const chalkDigits = [
+  '',
+  'M3 10 14 1 12 36 M3 37 22 36',
+  'M1 9 Q7 -3 17 2 Q27 8 15 20 L1 36 23 35',
+  'M2 3 Q13 1 21 2 L10 16 C30 14 25 41 4 35 L1 33',
+  'M13 1 1 23 24 22 M18 9 17 37',
+  'M22 2 5 3 3 17 C25 8 30 34 13 36 Q5 38 1 33',
+  'M19 1 C5 6 -2 24 5 33 C13 42 26 34 22 23 Q18 13 4 20',
+]
+
+function chalkJournal(ctx, count) {
+  const random = randomFrom(95158)
+  ctx.save()
+  // Compensate for the wide writing surface sharing a square atlas with names.
+  ctx.scale(1, 1.58 / .95)
+  ctx.lineJoin = ctx.lineCap = 'round'
+  ctx.strokeStyle = '#fffcec'
+  function line(path, width = 2.6) {
+    const mark = new Path2D(path)
+    ctx.lineWidth = width
+    ctx.globalAlpha = .89
+    ctx.stroke(mark)
+    ctx.save()
+    ctx.translate(random()*2.8 - 1.4, random()*2.8 - 1.4)
+    ctx.globalAlpha = .44
+    ctx.stroke(mark)
+    ctx.restore()
+  }
+
+  // A bent spine and dog-eared page, with connected rooms and pencil marks.
+  line('M9 22 Q39 10 79 21 Q108 7 147 16 L151 121 Q110 116 83 130 Q45 119 12 131 Z M79 21 83 130', 3)
+  line('M5 31 8 137 Q45 126 82 136 Q117 123 156 127 L153 22', 1.8)
+  line('M23 36 51 32 52 54 22 56 Z M40 85 67 84 66 105 41 107 Z M36 56 37 71 54 70 54 85')
+  line('M52 44 64 43 65 64 95 63 M95 38 125 34 136 45 136 72 95 76 Z M125 34 124 46 136 45', 2.2)
+  line('M103 53 126 51 M104 61 118 60 M96 91 136 87 M97 101 128 97 M98 110 115 108', 2)
+  line('M22 98 28 91 M23 105 32 95 M28 109 33 104', 1.6)
+
+  // A small bust and a handwritten numeral count the people who left a copy.
+  line('M226 36 C193 15 157 54 168 87 C179 122 235 117 246 78 C251 55 236 35 212 31', 2)
+  line('M191 55 C183 55 180 71 190 72 C201 74 202 55 191 55 Z M176 90 Q179 75 192 77 Q201 76 205 88 Z', 2.8)
+  ctx.translate(213, 51)
+  line(chalkDigits[count], 3.8)
+  ctx.restore()
+}
+
 function sheet(size) {
   const element = document.createElement('canvas')
   element.width = element.height = size
@@ -255,25 +301,8 @@ function paintSurfaces(gl, compact, tiles, textAtlas) {
     })
   }
   return {
-    board(text) {
-      update(TextLayer.board, text, () => {
-        print.fillStyle = '#faf3d5'
-        print.font = 'bold 20px sans-serif'
-        print.textAlign = 'left'
-        print.textBaseline = 'top'
-        print.setTransform(1, 0, 0, 1.6, 0, 0)
-        let line = '', row = 0
-        for (const ch of text) {
-          if (ch === '\n' || print.measureText(line + ch).width > 245) {
-            print.fillText(line, 4, 6 + row++ * 25)
-            line = ''
-          }
-          if (ch !== '\n') line += ch
-          if (row >= 6) break
-        }
-        print.fillText(line, 4, 6 + row * 25)
-        print.resetTransform()
-      })
+    board(entries) {
+      update(TextLayer.board, entries, () => chalkJournal(print, entries))
     },
     name(index, name) {
       if (index >= nameCount) return

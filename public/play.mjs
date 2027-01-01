@@ -1,19 +1,22 @@
-import { canWrite, clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
+import { clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
 import { createSprayer } from './spray.mjs'
 import { createRenderer } from './graphics/renderer.mjs'
 import { createJournal } from './journal.mjs'
+import { createSharing } from './journal-sharing.mjs'
 import { emoteDuration, emotes } from './emotes.mjs'
 import { deadlineEffects } from './graphics/deadline.mjs'
+
+const isExplorer = item => !item.kind && 'name' in item
 
 function clock(ms) {
   const t = Math.floor(Math.max(ms, 0) / 1000)
   return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0')
 }
 
-export function createPlay({ $, audio, send, open, close, toast, escape, sound }) {
+export function createPlay({ $, audio, send, request, open, close, toast, escape, sound }) {
   let canvas = $('view')
   const dialog = $('dialog'), chat = $('chat'), graphics = $('graphics-status')
-  const journal = createJournal({ $, open, close, audio })
+  const journal = createJournal({ $, open, close, audio, toast })
   const touch = matchMedia('(pointer:coarse),(max-width:760px)')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
   const keys = new Set()
@@ -57,6 +60,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
     pushDue = 0,
     pushBusy = false
   const active = () => game && !game.result && graphics.hidden && !dialog.open && chat.hidden && !transit
+  const sharing = createSharing({ $, audio, request, journal, active, showOverlay, open, close, toast })
   const renderer = createRenderer(canvas, {
     replace(next) {
       canvas = next
@@ -93,6 +97,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   window.addEventListener('blur', clear)
   function stop() {
     cancelAnimationFrame(frame)
+    sharing.stop()
     journal.stop()
     renderer.stop()
     setAim(false)
@@ -120,6 +125,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       clear()
       if (fresh) {
         cancelAnimationFrame(frame)
+        sharing.stop()
         dialog.close()
         journal.start(myId, lobby.code, g.started)
         chat.hidden = true
@@ -164,6 +170,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       if (dialog.open && $('emote-picker')) setEmoteAvailability()
     }
     game = g
+    if (!g.result) sharing.update(g, myId)
     if (fresh && !touch.matches && navigator.userActivation?.isActive && document.hasFocus()) lockMouse()
     if (jumped) {
       if ($('contacts') && dialog.open) close()
@@ -223,6 +230,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
         audio.play(e.event, e.kind, clamp(pan, -1, 1), Math.min(1, 2 / (1 + distance(e, camera))))
       }
     if (finish) {
+      sharing.stop()
       journal.stop()
       graphics.hidden = true
       clear()
@@ -265,13 +273,14 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   }
 
   function useLabel(item) {
+    if (isExplorer(item)) return game.sharing ? '' : '탐사일지 공유'
     if (!item.kind) return '문 열기'
     if (item.kind === 'mobile') return !camera.held || camera.held.id === item.id ? '사용하기' : ''
     if (item.kind === 'phone') return item.ringing ? '전화 받기' : ''
     if (item.kind === 'cabinet') return item.open ? '닫기' : '열기'
     if (item.kind === 'spray' && camera.held?.id === item.id) return '분사'
     const kind = kinds[item.kind]
-    if (item.kind === 'board' && canWrite(item, camera.held)) return '쓰기'
+    if (item.kind === 'board') return '탐사일지 기록'
     if (kind.writable) return '읽기'
     if (kind.switchable) return '전원'
     return ''
@@ -323,12 +332,18 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   function focus() {
     let best = Infinity,
       found
-    for (const item of [...game.objects, ...game.room.doors]) {
+    for (const item of [...game.objects, ...game.room.doors, ...game.players]) {
       if (!reachable(game.room, camera, item)) continue
       const dist = distance(item, camera)
       const angle = Math.atan2(item.x - camera.x, camera.z - item.z) - camera.yaw
-      const width = item.kind ? kinds[item.kind].radius : 0.7
-      if (Math.cos(angle) < 0.28 || Math.abs(Math.sin(angle) * dist) > width + 0.36) continue
+      if (isExplorer(item)) {
+        // Players can stand on the same spot. A teammate inside our own
+        // collision radius has no useful bearing and must not hide a doorway.
+        if (dist < .25 || Math.cos(angle) < .9) continue
+      } else {
+        const width = item.kind ? kinds[item.kind].radius : 0.7
+        if (Math.cos(angle) < .28 || Math.abs(Math.sin(angle) * dist) > width + .36) continue
+      }
       const score = Math.abs(Math.sin(angle)) * 3 + dist
       if (score < best) {
         best = score
@@ -632,6 +647,18 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       } else if (!kind?.portable || camera.held) return
     }
     if ((code === 'KeyE' || code === 'KeyR') && !useLabel(item)) return
+    if (item.kind === 'board' || isExplorer(item)) {
+      clear()
+      transit = true
+      try {
+        if (pending) await pending
+        await flush()
+        if (game && !game.result) await sharing.interact(item, game.room.propSet)
+      } finally {
+        transit = false
+      }
+      return
+    }
     if (item.locked) {
       if (!renderer.scene?.tryLockedDoor(game.room, item.id)) return
       audio.play('locked')
@@ -653,20 +680,14 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       if (!next?.game || game.result) return
       const note = [...game.objects, game.me.held].find((o) => o?.id === item.id)
       if (!note) return
-      const editable = canWrite(note, game.me.held)
       open(
         kind.name,
-        '<form id="memo"><label>남겨진 메시지<textarea maxlength="240" ' +
-          (editable ? 'placeholder="다른 탐사원에게 메시지를 남기세요."' : 'readonly') +
-          '>' +
+        '<form id="memo"><label>남겨진 메시지<textarea maxlength="240" placeholder="다른 탐사원에게 메시지를 남기세요.">' +
           escape(note.text) +
-          '</textarea></label>' +
-          (editable ? '<button class="primary">저장하기</button>' : '') +
-          '</form>',
+          '</textarea></label><button class="primary">저장하기</button></form>',
       )
       $('memo').dataset.id = note.id
       $('memo').dataset.text = note.text
-      if (!editable) return
       $('memo').onsubmit = async (e) => {
         e.preventDefault()
         if (await send('write', { id: item.id, text: $('memo').querySelector('textarea').value })) {
@@ -699,7 +720,10 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
   }
   document.addEventListener('keydown', (e) => {
     if (!game || !graphics.hidden || e.isComposing) return
-    if (dialog.open && $('journal')) return journal.keydown(e)
+    if (dialog.open && $('journal')) {
+      if (!sharing.keydown(e)) journal.keydown(e)
+      return
+    }
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (dialog.open) {
       if ($('emote-picker') && !e.repeat) {
@@ -721,6 +745,7 @@ export function createPlay({ $, audio, send, open, close, toast, escape, sound }
       }
       return
     }
+    if (sharing.keydown(e)) return
     if (e.code === 'KeyV' || e.code === 'KeyM') {
       e.preventDefault()
       if (!e.repeat) showOverlay(e.code === 'KeyM' ? journal.show : showEmotes)

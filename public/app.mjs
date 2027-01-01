@@ -35,7 +35,7 @@ let state,
 let inFlight = Promise.resolve()
 const rewards = createRewards({ $, audio, send, open, close, toast, escape })
 const contacts = createFriends({ $, request, send, open, toast, icon, escape })
-const play = createPlay({ $, audio, send, open, close, toast, escape, sound })
+const play = createPlay({ $, audio, send, request, open, close, toast, escape, sound })
 function sound(toggle = false) {
   if (toggle) {
     muted = !muted
@@ -104,11 +104,11 @@ function close() {
   $('toast').hidden = true
 }
 
-async function request(path, body) {
+async function request(path, body, keepalive = false) {
   const init = body
     ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
     : {}
-  const response = await fetch(path, { ...init, signal: AbortSignal.timeout(15000) })
+  const response = await fetch(path, { ...init, keepalive, signal: AbortSignal.timeout(15000) })
   const value = await response.json()
   if (!response.ok)
     throw Object.assign(new Error(value.error || '요청이 실패했습니다.'), { status: response.status })

@@ -46,6 +46,10 @@ function flat(w, d, layer) {
 const drawerSizes = { mobile: 1.1, chalk: 1.2, radio: .94, clock: 1, notebook: 1.16, spray: .9 }
 const carrySizes = { mobile: 1, chalk: .9, radio: .62, clock: .8, notebook: .93, chair: .38, spray: .85 }
 
+function hasJournal(item) {
+  return item.kind === 'board' && Number.isInteger(item.entries) && item.entries > 0 && item.entries <= nameCount + 1
+}
+
 export function handlePress(elapsed) {
   // Match the bolt, rattle and spring contacts in Foley's locked sound.
   if (elapsed <= 0 || elapsed >= doorRattleSeconds) return 0
@@ -188,7 +192,7 @@ export async function createScene(canvas, { compact = false, signal = undefined 
       if (model.kind === 'fridge') meshes.pilot.draw()
       if (model.kind === 'clock') meshes.alarm.draw()
     }
-    if (model.kind === 'board' && model.text) meshes.boardWriting.draw()
+    if (hasJournal(model)) meshes.boardWriting.draw()
   }
 
   function explorer(p, body, series) {
@@ -237,7 +241,7 @@ export async function createScene(canvas, { compact = false, signal = undefined 
       paint = room.paint?.length ? upload(gl, buildPaint(room)) : null
       paintKey = nextPaint
     }
-    for (const item of objects) if (item.kind === 'board' && item.text) surfaces.board(item.text)
+    for (const item of objects) if (hasJournal(item)) surfaces.board(item.entries)
     players.forEach((p, i) => surfaces.name(i, p.name))
     surfaces.flush()
 

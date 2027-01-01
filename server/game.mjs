@@ -1,14 +1,13 @@
 import { generate, packedEffect, passage, tutorialWorld } from './world.mjs'
-import { canWrite, distance, doorRattleSeconds, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
+import { distance, doorRattleSeconds, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
 import { emoteDuration, emotes } from '../public/emotes.mjs'
 import { meterPaint } from '../public/paint-budget.mjs'
 import { paintHit, paintPoint } from '../public/walls.mjs'
 
 import { arrivalPose, rendezvousPose, canPlace, displayObject, drawerContent, initialItems, recoveredItems } from './interactions.mjs'
-
-export function requireRule(ok,message,status=400) {
-  if (!ok) throw Object.assign(new Error(message),{status})
-}
+import { requireRule, journalSnapshot } from './validation.mjs'
+import { JournalSharing } from './journal-sharing.mjs'
+import { tutorialJournal } from './tutorial-journal.mjs'
 
 const spawn = (i=1) => ({x:(i%3-1)*.62,z:1.6+Math.floor(i/3)*.64,yaw:0})
 const clean = (value,max) => typeof value==='string' ? value.trim().slice(0,max) : ''
@@ -57,6 +56,14 @@ export class Game {
     this.layers[other]=this.layers[other].filter(o=>o.kind!=='phone')
     this.opened=[new Set(),new Set()]
     this.paint=[new Map(),new Map()]
+    this.records=new WeakMap()
+    if(this.tutorial) {
+      const guide=tutorialJournal(this.world)
+      for(const layer of this.layers) for(const item of layer) {
+        if(item.kind==='board') this.storePage(item,guide)
+      }
+    }
+    this.sharing=new JournalSharing()
     this.serial=0
     this.result=null
   }
@@ -76,12 +83,15 @@ export class Game {
   finish(result,now) {
     this.result=result
     this.ended=now
+    this.records=new WeakMap()
+    this.sharing.check(this,now)
     for (const p of this.players) p.emote=null
   }
 
   check(now) {
     if (this.result) return
     if(this.deadline && now>=this.deadline) return this.finish('timeout',this.deadline)
+    this.sharing.check(this,now)
     for (const p of this.players) {
       if(p.emote && now-p.emote.startedAt>=emoteDuration) p.emote=null
       const gate=this.closedGate(p,g=>g.type==='wait')
@@ -139,11 +149,15 @@ export class Game {
     for(const player of this.players) if(player.held?.id===id) player.held=null
   }
 
-  change(p,item,patch,now,event) {
+  nearbySound(p,item,now,event) {
     for (const other of this.players) {
       if(other===p || other.room!==p.room || (!p.past && other.past)) continue
       this.sound(other,event,{x:p.x,z:p.z,kind:item.kind},now)
     }
+  }
+
+  change(p,item,patch,now,event) {
+    this.nearbySound(p,item,now,event)
     const gate=this.world.gates.get(p.room)?.find(g=>g.item===item.id&&g.state&&g.state in patch)
     // The present may already match a change arriving from the past.
     const apply=(target,layer)=>{
@@ -280,6 +294,24 @@ export class Game {
     return distance(worldPoint(a),worldPoint(b))<=limit
   }
 
+  // Each layer has its own board object. Keep the copies off the public prop,
+  // and propagate just this author's page when writing from the past.
+  storePage(board,page) {
+    const records=this.records.get(board)??new Map()
+    records.set(page.id,page)
+    this.records.set(board,records)
+    board.entries=records.size
+    return records
+  }
+
+  record(p,board,input,now) {
+    const page={id:p.id,name:p.name,map:journalSnapshot(input)}
+    const pages=this.storePage(board,page)
+    if(p.past) this.storePage(this.layers[0].find(o=>o.id===board.id),page)
+    this.nearbySound(p,board,now,'write')
+    return {authors:[...pages.values()].filter(entry=>entry.id!==p.id).map(({id,name})=>({id,name}))}
+  }
+
   act(id,a,now) {
     this.check(now)
     requireRule(!this.result,'이미 끝난 탐사입니다.')
@@ -360,7 +392,16 @@ export class Game {
       return this.finish('win',now)
     }
     if(a.type==='push'&&kind.pushable) return this.push(p,item,now)
-    if(a.type==='drawer'&&item.kind==='cabinet') {
+    let response
+    if(a.type==='readBoard'&&item.kind==='board') {
+      const records=this.records.get(item)
+      const page=records?.get(a.authorId)
+      requireRule(records?.has(p.id)&&page&&page.id!==p.id,'이 칠판에 해당 기록이 없습니다.')
+      return {map:page.map}
+    }
+    if(a.type==='saveBoard'&&item.kind==='board') {
+      response=this.record(p,item,a.map,now)
+    } else if(a.type==='drawer'&&item.kind==='cabinet') {
       this.change(p,item,{open:!item.open},now,item.open?'drawerClose':'drawerOpen')
       if(item.open&&!this.searched.has(item.id)) {
         this.searched.add(item.id)
@@ -386,7 +427,6 @@ export class Game {
     } else if(a.type==='toggle'&&kind.switchable) {
       this.change(p,item,{on:!item.on},now,item.on?'toggleOff':'toggleOn')
     } else if(a.type==='write'&&kind.writable) {
-      requireRule(canWrite(item,p.held),'지금은 쓸 수 없습니다.')
       this.change(p,item,{text:clean(a.text,240)},now,'write')
     } else requireRule(a.type==='read'&&kind.writable,'할 수 없는 행동입니다.')
 
@@ -394,6 +434,7 @@ export class Game {
     if(gate && (gate.type==='carry'?p.held===item:gate.type==='use')) {
       this.unlock(p,gate,now)
     }
+    return response
   }
 
   placeable(p,item,point) {
@@ -486,7 +527,7 @@ export class Game {
     me.events=me.events.filter(m=>m.until>now)
     return {
       tutorial:this.tutorial,coins:this.coins,started:this.started,deadline:this.deadline,result:this.result,ended:this.ended,
-      reached:this.players.filter(p=>this.atGoal(p)).length,
+      reached:this.players.filter(p=>this.atGoal(p)).length,sharing:this.sharing.view(id),
       room:{...room,propSet:+me.past,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{...visiblePose(me),bag:me.bag,jumps:me.jumps},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
         .map(p=>({id:p.id,name:p.name,...visiblePose(p)})),

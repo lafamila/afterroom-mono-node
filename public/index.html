@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="/friends.css" />
     <link rel="stylesheet" href="/emotes.css" />
     <link rel="stylesheet" href="/journal.css" />
+    <link rel="stylesheet" href="/journal-sharing.css" />
   </head>
   <body>
     <div id="shell">
@@ -96,6 +97,11 @@
       <div id="bag"></div>
       <div id="reticle"></div>
       <div id="hint"></div>
+      <div id="journal-request" hidden role="status">
+        <div><strong id="request-name"></strong><span id="request-status"></span></div>
+        <button id="request-accept"><kbd>Y</kbd>수락</button>
+        <button id="request-close"><kbd>N</kbd><span></span></button>
+      </div>
       <div id="held"></div>
       <div id="chats" aria-live="polite"></div>
       <form id="chat" hidden>

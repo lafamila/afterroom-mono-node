@@ -1,7 +1,7 @@
 import { kinds } from './rules.mjs'
 import { objectIcon } from './journal-art.mjs'
 import { doorLimit, objectLimit, conditions, routeEras } from './journal-map.mjs'
-import { half, walls, trace } from './journal-layout.mjs'
+import { grid, half, ports, walls, trace } from './journal-layout.mjs'
 
 const symbols = {
   plus: 'M5 12h14M12 5v14', minus: 'M5 12h14',
@@ -28,9 +28,9 @@ export const journalPage = `
       <span id="jn-time"></span>
       <button id="jn-new" data-action="room">${icon('plus')}방 추가</button>
     </div>
-    <div id="jn-board" aria-label="수첩 지도">
+    <div id="jn-board" class="jn-paper" aria-label="수첩 지도">
       <div id="jn-intro"><div class="jn-print" aria-hidden="true"><img src="/journal-paper.svg" alt="" draggable="false"/></div></div>
-      <div id="jn-plane"></div>
+      <div id="jn-plane" class="jn-plane"></div>
       <div id="jn-context" role="group" hidden></div>
     </div>
     <div id="jn-foot">
@@ -64,7 +64,7 @@ const pinName = pin => pin.kind ? kinds[pin.kind].name : walls[pin.side].name + 
 const selected = (id, chosen) => id === chosen ? ' is-selected' : ''
 const place = (x, y) => 'left:' + x + 'px;top:' + y + 'px'
 
-export function roomHTML(room, pins, chosen, addingDoor) {
+function roomHTML(room, pins, chosen, addingDoor) {
   const source = pins.get(chosen)
   const eligible = source && (source.kind || source.room.id !== room.id)
   const label = roomName(room)
@@ -90,7 +90,9 @@ export function roomHTML(room, pins, chosen, addingDoor) {
     ${items.join('')}</div>`
 }
 
-export function linesHTML(rooms, links, pins, chosen) {
+function linesHTML(rooms, links, pins, chosen, peer) {
+  const marker = peer ? 'jn-peer-arrow' : 'jn-arrow'
+  const role = peer ? 'role="img"' : 'tabindex="0" role="button"'
   const pairs = new Set(links.map(l => l.from + ':' + l.to))
   const labels = []
   const lines = links.map(link => {
@@ -104,12 +106,12 @@ export function linesHTML(rooms, links, pins, chosen) {
       <text text-anchor="middle" y="4">${names[link.condition]}</text></g>`
     const position = anchor ? `data-x="${anchor.x}" data-y="${anchor.y}" data-axis="${x === anchor.x ? 'horizontal' : 'vertical'}"` : ''
     return `<g class="jn-link ${a.kind ? 'jn-condition' : 'jn-route'}${selected(link.id, chosen)}"
-      data-link="${link.id}" ${position} tabindex="0" role="button" aria-label="${label}${link.condition ? ' ' + names[link.condition] : ''}">
+      data-link="${link.id}" ${position} ${role} aria-label="${label}${link.condition ? ' ' + names[link.condition] : ''}">
       <path class="jn-hit" d="${d}"/><path class="jn-under" d="${d}"/>
-      <path class="jn-stroke" d="${d}" ${a.kind ? '' : 'marker-end="url(#jn-arrow)"'}/>${note}</g>`
+      <path class="jn-stroke" d="${d}" ${a.kind ? '' : 'marker-end="url(#' + marker + ')"'}/>${note}</g>`
   })
   return `<svg class="jn-lines" xmlns="http://www.w3.org/2000/svg" width="1" height="1">
-    <defs><marker id="jn-arrow" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="12" refY="7" orient="auto">
+    <defs><marker id="${marker}" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" refX="12" refY="7" orient="auto">
       <path d="M1 1 13 7 1 13 4 7Z" fill="var(--route)" stroke="none"/></marker></defs>
     ${lines.join('')}</svg>`
 }
@@ -142,3 +144,93 @@ export function toolsHTML(data, pins, chosen, addingDoor) {
   if (!data.rooms.length) return ''
   return '<span class="jn-legend">이동 경로</span><span class="jn-legend jn-dashed">사물 조건</span>'
 }
+
+// Only the covered rooms need a stacking context. Keep the front room's
+// pins above the shared SVG, and the condition lines above its paper.
+function stackRooms(plane, data, pins, front) {
+  const byId = new Map(data.rooms.map(room => [room.id, room]))
+  const order = data.stack.map(id => byId.get(id))
+  const covered = new Set()
+  for (const element of plane.querySelectorAll('.jn-room')) {
+    const room = byId.get(+element.dataset.room)
+    const group = order.filter(r => Math.abs(r.x - room.x) < 2 * half && Math.abs(r.y - room.y) < 2 * half)
+    if (group.length < 2) continue
+    element.classList.add('jn-stacked')
+    const top = group.find(r => r.id === front) ?? group.at(-1)
+    const index = group.indexOf(room)
+    if (room !== top) {
+      element.style.zIndex = String(order.indexOf(room) - order.length)
+      const above = group.filter((r, i) => r === top || i > index)
+      for (const button of element.querySelectorAll('[data-pin]')) {
+        const pin = pins.get(+button.dataset.pin)
+        if (!above.some(r => Math.abs(pin.x - r.x) <= half && Math.abs(pin.y - r.y) <= half)) continue
+        button.hidden = true
+        covered.add(pin.id)
+      }
+    }
+    const next = group.at(index - 1)
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'jn-stack'
+    button.dataset.action = 'stack'
+    button.dataset.next = next.id
+    button.title = '겹친 방 바꾸기 · 방 ' + next.number
+    button.setAttribute('aria-label', button.title)
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg>' + group.length
+    element.append(button)
+  }
+  return covered
+}
+
+export function drawPaper(plane, data, chosen, addingDoor = false, front = undefined) {
+  const { rooms, links } = data
+  const pins = ports(rooms)
+  const peer = plane.id === 'jn-peer-plane'
+  plane.innerHTML = rooms.map(r => roomHTML(r, pins, chosen, addingDoor)).join('')
+  const covered = stackRooms(plane, data, pins, front ?? pins.get(chosen)?.room.id ?? chosen)
+  const visible = links.filter(l => !covered.has(l.from) && !covered.has(l.to))
+  plane.insertAdjacentHTML('beforeend', linesHTML(rooms, visible, pins, chosen, peer))
+  if (peer) {
+    for (const el of plane.querySelectorAll('button:not(.jn-stack)')) el.inert = true
+  }
+  return { pins, visible }
+}
+
+export function previewRoom(plane, element, data, position, chosen) {
+  const { rooms, links } = data
+  element.style.left = position.x - half + 'px'
+  element.style.top = position.y - half + 'px'
+  // Re-routing a dense graph on every pointer frame blocks touch input.
+  // The final drawing always recalculates every path on drop.
+  if (!links.length || links.length > 48) return
+  const next = rooms.map(r => r.id === position.id ? { ...r, ...position } : r)
+  plane.querySelector('.jn-lines').outerHTML = linesHTML(next, links, ports(next), chosen, plane.id === 'jn-peer-plane')
+}
+
+export function paintPaper(board, plane, { x, y, zoom }, scale) {
+  const cell = grid * zoom
+  plane.style.transform = `scale(${zoom}) translate(${-x}px,${-y}px)`
+  plane.classList.toggle('jn-overview', zoom < .62)
+  board.style.setProperty('--step', cell * Math.ceil(8 / cell) + 'px')
+  board.style.backgroundPosition = `calc(50% - ${x * zoom}px) calc(50% - ${y * zoom}px)`
+  scale.textContent = Math.round(zoom * 100) + '%'
+}
+
+export const comparisonPage = `
+  <div id="jn-mine" class="jn-leaf">
+    <div class="jn-owner"><strong>내 일지</strong></div>
+  </div>
+  <div id="jn-peer" class="jn-leaf">
+    <div class="jn-owner">
+      <strong id="jn-peer-name"></strong>
+      <select id="jn-authors" aria-label="칠판 기록 선택" hidden></select>
+      <span id="jn-source"></span>
+    </div>
+    <div id="jn-peer-board" class="jn-paper" aria-label="동료의 탐사일지">
+      <div id="jn-peer-plane" class="jn-plane"></div>
+      <span id="jn-peer-empty"></span>
+    </div>
+    <div id="jn-peer-zoom" class="jn-tools" role="group" aria-label="동료 지도 보기">
+      ${tool('out', '동료 지도 축소', 'minus')}<span id="jn-peer-scale"></span>${tool('in', '동료 지도 확대', 'plus')}${tool('fit', '동료 지도 전체 보기', 'fit')}
+    </div>
+  </div>`

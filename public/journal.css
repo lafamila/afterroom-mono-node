@@ -210,7 +210,7 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
   box-shadow: inset 0 0 0 2px #272217, inset 0 0 0 3px #c5a361a6, 2px 3px #32261131;
 }
 #journal #jn-intro #jn-new:hover { background-color: #46432b; }
-#jn-board {
+.jn-paper {
   position: relative;
   isolation: isolate;
   overflow: clip;
@@ -223,13 +223,13 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
     linear-gradient(to bottom, var(--rule) 1px, transparent 1px);
   background-size: var(--step) var(--step);
 }
-#jn-board::before, #jn-board::after {
+.jn-paper::before, .jn-paper::after {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
 }
-#jn-board::before {
+.jn-paper::before {
   background:
     radial-gradient(ellipse at 70% 0, #5846233b, transparent 34%),
     radial-gradient(ellipse at 0 78%, #5e4e2452, transparent 24%),
@@ -239,10 +239,10 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
     linear-gradient(2deg, transparent 45%, #66572117 49.7%, #f0df9a66 50%, transparent 52%);
   box-shadow: inset 10px 0 19px #4b361975, inset 0 0 58px #4b36195c, inset 0 2px 4px #22190375;
 }
-#jn-board::after { z-index: 5; background: var(--grain); opacity: .6; }
-#jn-board:active { cursor: grabbing; }
+.jn-paper::after { z-index: 5; background: var(--grain); opacity: .6; }
+.jn-paper:active { cursor: grabbing; }
 .jn-empty #jn-board { cursor: default; }
-#jn-plane {
+.jn-plane {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -257,7 +257,7 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
   border: 1px solid #17170e;
   box-shadow: 0 2px 0 #302c1b5c, 0 3px 8px #31210e38;
 }
-#jn-board:has(.jn-dragging) #jn-context { visibility: hidden; }
+.jn-paper:has(.jn-dragging) #jn-context { visibility: hidden; }
 #journal #jn-context button {
   min-height: 40px;
   min-width: 54px;
@@ -280,7 +280,7 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
   width: 216px;
   height: 216px;
 }
-#journal #jn-board button { touch-action: none; }
+#journal .jn-paper button { touch-action: none; }
 #journal .jn-box {
   width: 100%;
   height: 100%;
@@ -349,7 +349,7 @@ dialog:has(#journal) #close { color: var(--cream); z-index: 5; top: 14px; right:
   outline-color: var(--accent);
   border-color: var(--accent);
 }
-#jn-plane:has(.jn-dragging) .jn-lines { opacity: .48; }
+.jn-plane:has(.jn-dragging) .jn-lines { opacity: .48; }
 #journal :is(.jn-door, .jn-object, .jn-side) {
   position: absolute;
   z-index: 2;
