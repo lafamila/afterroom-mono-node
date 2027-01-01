@@ -2,7 +2,7 @@ import { clamp, distance } from '../rules.mjs'
 import { emoteDuration, emotes } from '../emotes.mjs'
 import { doorShape } from '../walls.mjs'
 import { drawExplorer } from './explorer.mjs'
-import { drawProp, propBounds } from './props.mjs'
+import { drawProp, drawPropPortrait, propBounds } from './props.mjs'
 import { px, py, fieldView } from './field.mjs'
 import { floorArt, paintArt, doorArt, lightFloor } from './room.mjs'
 
@@ -122,9 +122,7 @@ export function createPixelScene(canvas, failed) {
     c.clearRect(0, 0, el.width, el.height)
     c.imageSmoothingEnabled = false
     if (item.kind) {
-      const dim = propBounds(item)
-      const scale = Math.min((el.width - 5) / dim.width, (el.height - 5) / dim.height)
-      drawProp(c, images.props, item, past, x, y + (dim.height / 2 - dim.below) * scale, scale)
+      drawPropPortrait(c, images.props, item, past)
     } else if (item.name) {
       drawExplorer(c,images.actor,{yaw:Math.PI,phase:0,held:null,tint:1},x,y + 19)
     } else {

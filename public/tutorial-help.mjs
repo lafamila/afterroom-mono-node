@@ -1,5 +1,5 @@
 import { kinds } from './rules.mjs'
-import { drawProp, propBounds } from './pixel/props.mjs'
+import { drawPropPortrait } from './pixel/props.mjs'
 
 const itemNotes = {
   chalk: '분필을 손에 들면 칠판에 내 탐사일지의 현재 상태를 기록할 수 있습니다. 동료들을 위해 탐사일지를 공유하세요.',
@@ -126,10 +126,7 @@ function drawPixelItems(list) {
   atlas.onload = () => {
     for (const canvas of list.querySelectorAll('canvas')) {
       const item = { kind: canvas.closest('li').dataset.guideItem }
-      const dim = propBounds(item)
-      const scale = Math.min(3, Math.floor(58 / dim.height))
-      drawProp(canvas.getContext('2d'), atlas, item, canvas.dataset.era === 'past', 40,
-        32 + (dim.height / 2 - dim.below) * scale, scale)
+      drawPropPortrait(canvas.getContext('2d'), atlas, item, canvas.dataset.era === 'past')
     }
   }
   atlas.src = '/pixel/props.png'
