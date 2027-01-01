@@ -1,0 +1,88 @@
+body.pixel-mode dialog:has(#pixel-paint) {
+  width: min(700px, 95vw);
+  max-width: none;
+  max-height: 96dvh;
+  padding: 18px 20px;
+  background: var(--px-ink);
+  color: var(--px-paper);
+  border: 3px solid var(--px-paper);
+  border-radius: 0;
+  box-shadow: 0 0 0 4px var(--px-ink), 6px 8px 0 #0009;
+  font-family: var(--px-font);
+}
+body.pixel-mode dialog:has(#pixel-paint) #content h2 {
+  margin: 0 0 14px;
+  color: var(--px-gold);
+  font: 20px/1.25 var(--px-font);
+}
+body.pixel-mode dialog:has(#pixel-paint) #close {
+  top: 4px;
+  right: 6px;
+  color: var(--px-paper);
+}
+#pixel-paint {
+  --paint-height: min(490px, 94dvh - 186px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#pixel-paint .paint-controls, #pixel-paint-walls, #pixel-paint .paint-supply {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#pixel-paint-walls { margin-left: auto; }
+#pixel-paint button {
+  min-height: 44px;
+  min-width: 44px;
+  border: 2px solid #807655;
+  border-radius: 0;
+  color: var(--px-paper);
+  background: var(--px-frame);
+  font: 15px var(--px-font);
+  padding: 0 12px;
+  touch-action: manipulation;
+}
+#pixel-paint [data-step] { padding: 0; font-size: 12px; }
+#pixel-paint button[aria-pressed=true] {
+  border-color: var(--px-paper);
+  color: var(--px-ink);
+  background: var(--px-gold);
+}
+#pixel-paint button:enabled:is(:hover,:focus-visible) { border-color: var(--px-teal); }
+#pixel-paint button:disabled { opacity: .45; cursor: default; }
+#pixel-paint-index { text-align: center; min-width: 38px; font-size: 13px; }
+#pixel-paint-canvas {
+  display: block;
+  justify-self: center;
+  width: min(100%, calc(var(--paint-height) * var(--paint-aspect)));
+  height: auto;
+  outline: 2px solid var(--px-paper);
+  image-rendering: pixelated;
+  cursor: crosshair;
+  touch-action: none;
+}
+#pixel-paint .paint-supply { gap: 12px; font-size: 14px; }
+#pixel-paint .paint-gauge {
+  position: relative;
+  flex: 1;
+  height: 14px;
+  background: var(--px-frame);
+}
+#pixel-paint .paint-gauge::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(to right, var(--px-ink) 0 3px, transparent 3px calc(100% / 12));
+}
+#pixel-paint-fill { height: 100%; background: var(--px-teal); }
+#pixel-paint-level { min-width: 46px; text-align: right; color: var(--px-teal); }
+@media (max-width: 480px), (max-height: 490px) {
+  body.pixel-mode dialog:has(#pixel-paint) { padding: 12px; }
+  body.pixel-mode dialog:has(#pixel-paint) #content h2 { margin-bottom: 8px; }
+  #pixel-paint { --paint-height: max(75px, 94dvh - 158px); gap: 12px; }
+  #pixel-paint button { padding: 0 6px; }
+}
