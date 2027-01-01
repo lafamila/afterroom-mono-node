@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { generate, tutorialWorld } from '../server/world.mjs'
 import { fieldView, px, py, pixelMotion, faceTarget, markPosition } from '../public/pixel/field.mjs'
 import { FLOOR, walls, wallPoint } from '../public/walls.mjs'
+import { doorArt } from '../public/pixel/room.mjs'
 
 test('arrows, WASD and the stick walk north, east, south and west regardless of prior facing', () => {
   for (const [code, arrow, x, z] of [
@@ -57,4 +58,26 @@ test('every visible wall and floor shares the same surface coordinates as existi
       assert.ok((q.x-px(p.x))*edge.s - (q.y-py(p.z))*edge.c > 0)
     }
   }
+})
+
+test('standing and cutaway doors each use their own pixels at 1:1, even when partly open', () => {
+  const cuts = new Set()
+  for (let seed=0; seed<4; seed++) for (const yaw of [0,Math.PI/2,-Math.PI/2]) {
+    for (const locked of [false,true]) {
+      const draws = []
+      const ctx = {
+        save() {}, restore() {}, transform() {}, fillRect() {}, beginPath() {}, rect() {}, clip() {},
+        createRadialGradient:()=>({addColorStop(){}}),
+        drawImage(_,sx,sy,w,h,x,y,dw,dh) {
+          assert.deepEqual([w,h],[dw,dh])
+          assert.ok(sx>=0 && sx+w<=288 && sy>=64 && sy+h<=122)
+          draws.push([sx,sy,w,h])
+        },
+      }
+      doorArt(ctx,{}, {seed}, {yaw,locked,x:0,z:0},0,0)
+      assert.ok(draws.length)
+      cuts.add(draws[0].join())
+    }
+  }
+  assert.equal(cuts.size,8)
 })

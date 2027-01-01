@@ -4,7 +4,7 @@ model: not reported
 estimateUsd: not reported
 source: pixel-room.png
 runtime: public/pixel/room.png
-layout: wall at (0,0) 288x64; door 0..3 at (36 * style,64) 36x58; floor at (0,122) 288x72.
+layout: wall (0,0) 288x64, standing doors (31 * style,64) 31x58, short doors (144 + 36 * style,64) 36x28, floor (0,122) 288x72.
 
 Create a clean TOP-DOWN pixel art ENVIRONMENT TILESET texture asset for my original Korean liminal co-op game. A 3:2 landscape image. A flat pixel graphics atlas with exactly THREE horizontal strips, equally tall. Full bleed to the edges. No writing, no captions, no labels, no people, no UI, no furniture. Crisp meticulously hand-placed pixels as for classic 16-bit adventure games. Limited muted ochre, warm dirty yellow, brass, teal and espresso dark ink palette. No perspective, no vanishing points, NOT an isometric illustration. This is source art for direct sprite extraction. The canvas has a 384 by 256 logical pixel feel enlarged with nearest-neighbor.
 TOP THIRD is a single long FRONT ELEVATION of a grungy yellow wallpaper wall of a 1980s abandoned office / Backrooms. It occupies the entire top third's width and height. Faded geometric damask clover patterns, narrow seams, dark wooden skirting along bottom edge and dark cutaway trim along the top. Worn, oxidized, little damp stains. A couple of isolated horizontal fluorescent wall lights with warm pale highlights spaced across the long wall, open space between. No doors in this top strip.
@@ -25,3 +25,19 @@ TOP RIGHT quadrant: 1980s hotel hallway. Warm oxblood and burnt orange faded ver
 BOTTOM LEFT quadrant: underground utility facility. Washed out taupe ribbed concrete WALL panels with aged ochre utility piping running horizontally near the ceiling and two inset pale lights set at the one-quarter and three-quarter points. Industrial grayish-brown concrete FLOOR tiles with subtle fine cracks and wear, medium brightness, not black.
 BOTTOM RIGHT quadrant: retro empty office reception. Dusty blue teal and beige WALL with horizontal wooden trim and two milky white horizontal glass strip lights at the one-quarter and three-quarter points. Pale desaturated greenish old linoleum FLOOR of alternating slightly different faded pale squares.
 NO doors, NO text, NO signs, NO lettering, NO furniture, NO vents in the ground, NO objects, NO characters anywhere. Floors lit evenly without any baked shadows. Four flat modular horizontal strips of wall/floor, all at equal height in each column. Visually rich and readable at low resolution.
+
+source: pixel-doors.png
+art_source: host_image
+route: image_gen
+model: not reported
+estimateUsd: not reported
+reference: pixel-props-present.png
+The initial middle strip of pixel-room.png is superseded by the standing and cutaway illustrations below.
+An ORIGINAL pixel-art RPG doorway kit on a perfectly uniform SOLID CHROMA MAGENTA #FF00FF background. 4 columns by 2 rows. Landscape (wide). Use my supplied prop sheet ONLY for the matching chunky 16-bit retro art style, palette and inky outlines. Everything in the output is a door, never show any of those props. Exactly EIGHT independent rectangular architectural game assets with large clear magenta gutters, no overlaps, no attached wall or floor, no shadows. Strong simple chunky graphic design with clean pixel stairs. Moody old office interior doors, aged brass, rich dark wood, autumn palette, limited flat color ramps. Each has a strong dark plum ink perimeter and a warm narrow beveled frame, one simple small brass lever on the RIGHT slightly below its centre. No text, NO room numbers or signage, NO letters, no symbols.
+UPPER ROW takes 62% height. Four separate TALL CLOSED DOORS upright shown exactly in front elevation (no perspective), one per column, all exactly the same width and height, outer proportion 36 wide by 58 tall. All rectangular with flat straight top and bottom. Left to right:
+1. Vintage walnut brown wooden door with four raised dark inset rectangular panels and a bronze frame, sturdy caramel highlights.
+2. Desaturated leafy green steel office door with a small dark petrol-blue wiry glass window above and simple metal kickplate.
+3. Aged buttercream storage service door with a wide louvered ventilation grille and a dark umber door frame.
+4. Rust red metal fire door with a horizontal gold pushbar and iron kickplate, square corners.
+LOWER ROW takes 38% height. FOUR separate horizontal CROSS SECTIONS of the same four closed doors for the short cutaway walls to the left and right in a top-down RPG. Each exactly AS WIDE as the full door above it, but the design is a short section. Show only the top half of each door leaf, framed like a separate squat square equipment sprite with a deep shaded top plane and a short brass threshold along the bottom. Do NOT squeeze entire doors into this row. Render as if cut away from above, sitting in a thick wall. Substantial dark cap on top, strong golden light glints on its beveled leading edges. Facing the viewer and opening at the bottom. Same order: walnut with a pair of wood recesses and warm lip, green steel with a wide dark glass pane, cream with dark horizontal grille, red with bright brass pushbar. Short squares about 36 units WIDE by 32 units HIGH.
+Each isolated sprite has clean straight edges; all parts remain inside the canvas, rows separated by a wide band of PURE MAGENTA. NO light through any door, no soft illumination. No captions, no background detail.

@@ -1,10 +1,9 @@
 import { clamp, distance } from '../rules.mjs'
 import { emoteDuration, emotes } from '../emotes.mjs'
-import { doorShape } from '../walls.mjs'
 import { drawExplorer } from './explorer.mjs'
 import { drawProp, drawPropPortrait, propBounds } from './props.mjs'
 import { px, py, fieldView } from './field.mjs'
-import { floorArt, paintArt, doorArt, lightFloor } from './room.mjs'
+import { floorArt, paintArt, doorArt, doorFrame, lightFloor } from './room.mjs'
 
 async function loadImage(name) {
   const image = new Image()
@@ -126,8 +125,9 @@ export function createPixelScene(canvas, failed) {
     } else if (item.name) {
       drawExplorer(c,images.actor,{yaw:Math.PI,phase:0,held:null,tint:1},x,y + 19)
     } else {
-      const style = Math.min(3, doorShape(currentRoom, item).style)
-      c.drawImage(images.room, style*36,64,36,58,x-13,y-21,26,42)
+      const {sx,width,height} = doorFrame(currentRoom,item,false)
+      const h = el.height-8, w = Math.round(h*width/height)
+      c.drawImage(images.room,sx,64,width,height,Math.round(x-w/2),4,w,h)
     }
   }
 
@@ -170,9 +170,10 @@ export function createPixelScene(canvas, failed) {
     for (const door of room.doors) {
       const elapsed = (time - handles.get(door.id)) / 460
       const movement = elapsed >= 0 && elapsed < 1 ? Math.sin(elapsed * Math.PI) : 0
-      doorArt(ctx, images.room, room, door, movement, t)
+      const { width,height } = doorArt(ctx, images.room, room, door, movement, t)
       const side = Math.sign(door.yaw)
-      targets.push({ item:door, x:px(door.x)+12*side, y:py(door.z)-(side ? 0 : 25), w:38,h:side?42:58, depth:-Infinity })
+      targets.push({ item:door, x:px(door.x)+height/2*side, y:py(door.z)-(side ? 0 : height/2),
+        w:(side ? height : width)+4, h:(side ? width : height)+4, depth:-Infinity })
     }
 
     const rows = game.objects.map(item => {

@@ -2,14 +2,21 @@
 # Pack the authored atlas at its native in-game pixel density.
 set -eu
 cd "$(dirname "$0")"
-ffmpeg -hide_banner -loglevel error -nostdin -y -i pixel-room.png -i pixel-finishes.png -filter_complex '
-  [0:v]format=rgb24,split=6[w][a][b][c][d][f];
+ffmpeg -hide_banner -loglevel error -nostdin -y -i pixel-room.png -i pixel-finishes.png -i pixel-doors.png -filter_complex '
+  [0:v]format=rgb24,split=2[w][f];
   [w]crop=1536:340:0:0,scale=288:64:flags=area[wall];
-  [a]crop=194:311:125:357,scale=36:58:flags=area[wood];
-  [b]crop=194:311:490:357,scale=36:58:flags=area[steel];
-  [c]crop=194:311:853:357,scale=36:58:flags=area[vent];
-  [d]crop=194:311:1217:357,scale=36:58:flags=area[bar];
-  [wood][steel][vent][bar]hstack=inputs=4,pad=288:58:0:0[doors];
+  [2:v]format=rgb24,split=8[a][b][c][d][e][g][h][i];
+  [a]crop=310:582:45:52,scale=31:58:flags=area[wood];
+  [b]crop=310:582:423:52,scale=31:58:flags=area[steel];
+  [c]crop=310:582:806:52,scale=31:58:flags=area[vent];
+  [d]crop=310:582:1186:52,scale=31:58:flags=area[bar];
+  [wood][steel][vent][bar]hstack=inputs=4,pad=144:58:0:0[front];
+  [e]crop=310:242:45:744,scale=36:28:flags=area[woodside];
+  [g]crop=310:242:423:744,scale=36:28:flags=area[steelside];
+  [h]crop=310:242:806:744,scale=36:28:flags=area[ventside];
+  [i]crop=310:242:1186:744,scale=36:28:flags=area[barside];
+  [woodside][steelside][ventside][barside]hstack=inputs=4,pad=144:58:0:0[side];
+  [front][side]hstack=inputs=2[doors];
   [f]crop=1536:339:0:685,scale=288:72:flags=area[floor];
   [1:v]format=rgb24,split=8[w1][f1][w2][f2][w3][f3][w4][f4];
   [w1]crop=766:261:1:1,scale=288:64:flags=area[tile];

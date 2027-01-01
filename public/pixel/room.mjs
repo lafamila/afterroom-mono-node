@@ -167,14 +167,19 @@ export function lightFloor(ctx, room, x, y, radius, color) {
   ctx.restore()
 }
 
+export function doorFrame(room, door, cutaway) {
+  const style = Math.min(3, doorShape(room,door).style)
+  return cutaway
+    ? { style, sx:144+36*style, width:36, height:28 }
+    : { style, sx:31*style, width:31, height:58 }
+}
+
 export function doorArt(ctx, atlas, room, door, movement, t) {
-  const { style, w } = doorShape(room, door)
   const c = Math.round(Math.cos(door.yaw)), s = Math.round(Math.sin(door.yaw))
+  const frame = doorFrame(room,door,!!s)
+  const { style, sx, width, height:h } = frame
   along(ctx, { ...door, c, s }, () => {
-    const width = Math.round(w * (s ? tileZ : tileX)) + (s ? 10 : 4)
-    const h = s ? 32 : 58
     const left = -Math.round(width / 2)
-    const sx = Math.min(3, style) * 36
     ctx.fillStyle = '#17120f'
     ctx.fillRect(left - 2, -h - 1, width + 4, h + 3)
     if (s) {
@@ -185,24 +190,34 @@ export function doorArt(ctx, atlas, room, door, movement, t) {
       ctx.fillStyle = '#ce9c5d'
       ctx.fillRect(left, 1, width, 1)
     }
-    ctx.drawImage(atlas, sx, 64, 36, 58, left, -h, width, h)
+    ctx.drawImage(atlas, sx, 64, width, h, left, -h, width, h)
     if (door.locked) {
-      const x = left + width - 7, y = -Math.round(h * .42)
-      ctx.fillStyle = '#29190f'
-      ctx.fillRect(x - 6, y - 2, 9, 6)
-      ctx.fillStyle = '#e8bf77'
-      for (let i = 0; i < 7; i++) ctx.fillRect(x - i, y + Math.round(movement * i / 2), 2, 2)
+      if (!movement) return
+      const x = left + width - 6, y = (s ? 19 : 32) - h
+      if (style === 3) {
+        const at = y + Math.round(3*movement)
+        ctx.fillStyle = '#602119'
+        ctx.fillRect(left+5,y-2,width-10,6)
+        ctx.fillStyle = '#c8843d'
+        ctx.fillRect(left+5,at-1,width-10,3)
+        ctx.fillStyle = '#fff2ac'
+        ctx.fillRect(left+5,at-1,width-10,1)
+      } else {
+        ctx.fillStyle = '#44241c'
+        ctx.fillRect(x-6,y-1,8,4)
+        ctx.fillStyle = '#ffce73'
+        for (let i=0; i<7; i++) ctx.fillRect(x-i,y+Math.round(movement*i/2),2,2)
+      }
       return
     }
     const glow = .84 + .06 * Math.sin(t * 3 + door.x)
-    ctx.fillStyle = '#fffbdc'
-    ctx.fillRect(left + 3, -h + 3, width - 6, h - 3)
-    // A narrow bright gap deliberately reveals nothing about the destination.
-    ctx.drawImage(atlas, sx + 3, 67, 30, 54, left + 3, -h + 3, width - 13, h - 6)
+    // Slide the leaf under the jamb at its native scale. No view into the next room.
+    const gap = 5
+    ctx.drawImage(atlas, sx+3+gap, 68, width-6-gap, h-6, left+3, -h+4, width-6-gap, h-6)
     ctx.fillStyle = '#fee897'
     ctx.fillRect(left + 2, -2, width - 4, 3)
     ctx.fillStyle = '#fffde0'
-    ctx.fillRect(left + width - 10, -h + 4, 6, h - 4)
+    ctx.fillRect(left+width-3-gap, -h+4, gap, h-4)
     ctx.save()
     ctx.beginPath()
     ctx.rect(-72, -h, 144, h + 66)
@@ -218,4 +233,5 @@ export function doorArt(ctx, atlas, room, door, movement, t) {
     }
     ctx.restore()
   })
+  return frame
 }
