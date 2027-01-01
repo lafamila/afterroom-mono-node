@@ -3,6 +3,7 @@ import { createSprayer } from './spray.mjs'
 import { createRenderer } from './graphics/renderer.mjs'
 import { createJournal } from './journal.mjs'
 import { createSharing } from './journal-sharing.mjs'
+import { firstVisit, showTutorialHelp } from './tutorial-help.mjs'
 import { emoteDuration, emotes } from './emotes.mjs'
 import { deadlineEffects } from './graphics/deadline.mjs'
 
@@ -71,7 +72,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       const blocked = phase === 'recovering' || phase === 'failed'
       graphics.hidden = !blocked || !!game?.result
       if (!blocked) return
-      if (dialog.open && ($('emote-picker') || $('journal'))) close()
+      if (dialog.open && ($('emote-picker') || $('journal') || $('tutorial-help'))) close()
       if (!chat.hidden) {
         chat.hidden = true
         $('message').blur()
@@ -171,7 +172,10 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     }
     game = g
     if (!g.result) sharing.update(g, myId)
-    if (fresh && !touch.matches && navigator.userActivation?.isActive && document.hasFocus()) lockMouse()
+    if (fresh && g.tutorial && !g.result && firstVisit(myId, lobby.code, g.started)) {
+      resumeLook = !touch.matches
+      help(true)
+    } else if (fresh && !touch.matches && navigator.userActivation?.isActive && document.hasFocus()) lockMouse()
     if (jumped) {
       if ($('contacts') && dialog.open) close()
       audio.play('invite')
@@ -472,8 +476,8 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       }
       // Limit work behind the paper. Keep the live timer and room sounds running.
       if (!game.result) audio.ambience(game.room, game.objects, camera)
-      if (dialog.open && $('journal') && !game.result) {
-        if (game.deadline && $('jn-time').textContent !== displayTime) $('jn-time').textContent = displayTime
+      if (dialog.open && ($('journal') || $('tutorial-help')) && !game.result) {
+        if (game.deadline && $('jn-time') && $('jn-time').textContent !== displayTime) $('jn-time').textContent = displayTime
         if (time - lastScene < 500) return
       }
       lastScene = time
@@ -486,16 +490,22 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     }
   }
 
+  function help(initial = false) {
+    showTutorialHelp({ $, open, close, player:myId, touch:touch.matches, initial })
+  }
+
   function pause() {
     if (!game || game.result) return
     clear()
     open(
       '탐사 메뉴',
-      '<p>탐사는 계속 진행됩니다.</p><button class="primary" id="resume">계속하기</button><button class="secondary" id="mute">' +
-        sound() +
+      '<p>탐사는 계속 진행됩니다.</p><button class="primary" id="resume">계속하기</button>' +
+        (game.tutorial ? '<button class="secondary" id="tutorial-help-open">도움말</button>' : '') +
+        '<button class="secondary" id="mute">' + sound() +
         '</button><button class="secondary" id="quit">탐사 나가기</button>',
     )
     $('resume').onclick = close
+    if (game.tutorial) $('tutorial-help-open').onclick = () => help()
     $('mute').onclick = () => ($('mute').textContent = sound(true))
     $('quit').onclick = () => send('leave')
   }
@@ -512,6 +522,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
     } catch {}
   }
   dialog.addEventListener('close', () => {
+    if (!dialog.open) $('tutorial-help')?.remove()
     if (resumeLook && active()) lockMouse()
   })
   document.addEventListener('pointerlockchange', () => {

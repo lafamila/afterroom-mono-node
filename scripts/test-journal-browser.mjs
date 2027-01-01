@@ -423,6 +423,7 @@ try {
   await act(b, 'leave')
   for (const p of [a, b]) await p.waitForSelector('#home:visible')
   await b.tap('#tutorial')
+  await b.tap('#help-start')
   await b.tap('#touchJournal')
   await b.waitForSelector('#jn-intro')
   assert.equal(await b.locator('.jn-room').count(), 0)

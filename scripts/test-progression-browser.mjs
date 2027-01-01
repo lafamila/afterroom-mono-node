@@ -116,6 +116,7 @@ async function chalkboard(page) {
 }
 async function startTutorial(page) {
   await page.click('#tutorial')
+  await page.click('#help-start')
   await page.waitForFunction(() => document.getElementById('view').width !== 300)
   const { game } = await state(page)
   assert.deepEqual(

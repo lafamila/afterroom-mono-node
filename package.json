@@ -19,6 +19,7 @@
     "test:emotes": "node scripts/test-emotes-browser.mjs",
     "test:journal": "node scripts/test-journal-browser.mjs",
     "test:sharing": "node scripts/test-sharing-browser.mjs",
+    "test:help": "node scripts/test-tutorial-help.mjs",
     "test:eras": "node scripts/test-eras-browser.mjs",
     "test:mobile-recovery": "node scripts/test-mobile-recovery.mjs",
     "dev:social": "node scripts/test-workspace-auth.mjs --play",

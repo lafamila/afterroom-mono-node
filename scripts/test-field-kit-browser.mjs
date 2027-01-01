@@ -32,6 +32,8 @@ async function floorPaint(mobile) {
   const name = mobile ? 'touch' : 'desktop'
   try {
     await p.click('#tutorial')
+    if (mobile) await p.tap('#help-start')
+    else await p.click('#help-start')
     await p.waitForFunction(() => document.getElementById('view').width !== 300)
     await approachSpray(p)
     if (mobile) await p.tap('[data-key=KeyF]')

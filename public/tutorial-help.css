@@ -1,0 +1,246 @@
+/* The guide shares the survey notebook's cloth cover and printed paper. */
+dialog:has(#tutorial-help) {
+  --ink: #28271a;
+  --stock: #d9c995;
+  --cream: #e7dbb3;
+  --brass: #ddba6e;
+  --accent: #88351f;
+  --edge: #4e442964;
+  --grain: url('/journal-grain.svg');
+  width: min(870px, 95vw);
+  height: min(702px, 94dvh);
+  max-height: none;
+  max-width: none;
+  padding: 0;
+  border: 5px solid #2c281c;
+  border-radius: 3px;
+  background: var(--grain), #2a2b20;
+  box-shadow: 0 3px #766443, 0 6px #342c1b, 0 16px 65px #080702db;
+  overflow: hidden;
+  color: var(--cream);
+}
+dialog:has(#tutorial-help)::backdrop { background: #0e0c06ad; backdrop-filter: none; }
+dialog:has(#tutorial-help) #close { color: var(--cream); z-index: 1; }
+dialog:has(#tutorial-help) #content { height: 100%; }
+#tutorial-help {
+  --pad: 32px;
+  display: grid;
+  height: 100%;
+  grid-template-rows: 72px 48px minmax(0, 1fr) 70px;
+  grid-template-columns: minmax(0, 1fr);
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  -webkit-tap-highlight-color: transparent;
+}
+.help-cover, .help-footer, .help-tabs, .help-intro, .help-footer label {
+  display: flex;
+  align-items: center;
+}
+.help-cover, .help-footer {
+  gap: 14px;
+  padding: 0 var(--pad);
+  background: var(--grain), linear-gradient(104deg, #25251a, #373629 52%, #201f15);
+}
+.help-cover img { width: 32px; opacity: .87; }
+#content #help-title h2 { font-size: 21px; margin: 0; padding: 0; color: var(--cream); }
+#help-title::before {
+  content: 'AFTERROOM';
+  display: block;
+  color: var(--brass);
+  font: 700 10px/1 var(--mono);
+  letter-spacing: .21em;
+  margin-bottom: 4px;
+}
+.help-tabs {
+  align-items: stretch;
+  padding: 0 var(--pad);
+  background: var(--grain), #b7a772;
+  gap: 22px;
+  box-shadow: inset 0 -1px #594a3175, inset 0 4px 6px #4e341432;
+}
+.help-tabs button {
+  border-radius: 0;
+  color: #443d25;
+  padding: 0 11px;
+  border-bottom: 4px solid transparent;
+  padding-top: 4px;
+  font-weight: 750;
+  touch-action: manipulation;
+  transition: none;
+}
+.help-tabs small { font-size: .8em; font-weight: 650; }
+.help-tabs button[aria-selected=true] {
+  color: #722810;
+  border-bottom-color: currentColor;
+}
+.help-tabs button[aria-selected=false]:hover { color: #443d25; }
+@media (hover:hover) {
+  .help-tabs button[aria-selected=false]:hover { background: #d2bf8777; }
+}
+.help-page {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  overflow-y: auto;
+  touch-action: pan-y;
+  color: var(--ink);
+  padding: 0 var(--pad) 18px;
+  background:
+    var(--grain),
+    linear-gradient(90deg, #6955310b 1px, transparent 1px) 50% 0/24px 24px,
+    linear-gradient(#6955310b 1px, transparent 1px) 50% 0/24px 24px,
+    radial-gradient(ellipse at 45% 30%, #e6d9aa, #c9b982);
+  box-shadow: inset 0 0 28px #53421f4d;
+  scrollbar-color: #7a6940 #caba8b;
+  scrollbar-width: thin;
+}
+#tutorial-help :focus-visible { outline: 2px solid #95502a; outline-offset: -3px; }
+#tutorial-help dl, #tutorial-help dd, .help-items, .help-items figure { margin: 0; }
+#help-basics { display: flex; flex-direction: column; }
+.help-notes { flex: 1 0 auto; display: grid; }
+#content .help-page p, .help-page dd {
+  margin: 0;
+  color: #39321f;
+  font-size: 15px;
+  line-height: 1.55;
+  font-weight: 550;
+}
+.help-intro {
+  flex: none;
+  justify-content: space-between;
+  gap: 34px;
+  padding: 20px 10px 20px 0;
+  border-bottom: 3px double var(--edge);
+}
+.help-intro h3 { margin-bottom: 10px; font-size: 25px; letter-spacing: -.03em; }
+.help-intro .jn-print { width: 31%; flex: none; padding: 5px 5px 10px; }
+.help-notes > div, .help-controls > div {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  gap: 12px;
+  padding: 14px 0;
+  align-items: baseline;
+  border-bottom: 1px solid var(--edge);
+}
+.help-notes dt, .help-controls dt { font-weight: 800; color: #6c2819; }
+@media (min-width: 741px) {
+  .help-notes > div { align-items: center; }
+}
+.help-items {
+  padding: 0;
+  list-style: none;
+  counter-reset: item;
+}
+.help-items li {
+  counter-increment: item;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 23% 23%;
+  gap: 16px;
+  align-items: center;
+  padding: 15px 0;
+  border-bottom: 1px solid var(--edge);
+}
+.help-items b {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+  font-size: 19px;
+  font-weight: 800;
+}
+.help-items b::before {
+  content: counter(item, decimal-leading-zero);
+  font: 700 13px var(--mono);
+  letter-spacing: .06em;
+  color: var(--cream);
+  background: var(--ink);
+  padding: 3px 5px;
+}
+.help-items figure {
+  display: grid;
+  justify-items: center;
+  border-left: 1px dashed var(--edge);
+}
+.help-items img {
+  display: block;
+  width: 100%;
+  height: clamp(96px, 14dvh, 133px);
+  object-fit: contain;
+  filter: drop-shadow(2px 5px 3px #32260b3b);
+}
+.help-items figcaption {
+  color: #144e44;
+  font-size: 13px;
+  font-weight: 800;
+  margin-top: 3px;
+}
+.help-items figure:last-child figcaption { color: var(--accent); }
+.help-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+}
+.help-controls > div { grid-template-columns: 114px 1fr; align-items: center; min-height: 62px; }
+.help-controls dt { display: flex; align-items: center; gap: 3px; }
+.help-controls kbd {
+  min-width: 24px;
+  height: 24px;
+  font: 700 13px var(--mono);
+  background: #eaddb3;
+  border: 1px solid #695d40;
+  border-radius: 3px;
+  box-shadow: 0 2px #77663f;
+  text-shadow: none;
+}
+.help-controls kbd:last-child { margin-right: 0; }
+.help-footer { justify-content: space-between; border-top: 1px solid #17170e; }
+.help-footer label { gap: 9px; cursor: pointer; min-height: 44px; color: var(--cream); }
+#help-skip { accent-color: var(--brass); width: 20px; height: 20px; padding: 0; margin: 0; cursor: pointer; }
+#help-start {
+  padding: 0 28px;
+  min-height: 43px;
+  background: var(--grain), var(--brass);
+  border: 1px solid #211c10;
+  box-shadow: inset 0 0 0 2px #e8c777, inset 0 0 0 3px #4e3a1c99;
+  color: #262215;
+  font-weight: 800;
+  touch-action: manipulation;
+}
+#help-start:hover { background-color: #f0d58e; }
+@media (max-width: 740px) {
+  #tutorial-help { --pad: 18px; grid-template-rows: 60px 46px minmax(0, 1fr) 62px; }
+  dialog:has(#tutorial-help) { height: 96dvh; width: 97vw; border-width: 3px; }
+  dialog:has(#tutorial-help) #close { top: 6px; right: 6px; }
+  .help-cover { gap: 10px; }
+  .help-cover img { width: 26px; }
+  #content #help-title h2 { font-size: 18px; }
+  .help-tabs { padding: 0 7px; gap: 0; }
+  .help-tabs button { flex: 1; padding: 4px 2px 0; font-size: 14px; gap: 5px; }
+  .help-intro { flex-direction: column-reverse; padding: 16px 0 12px; gap: 14px; }
+  .help-intro h3 { font-size: 21px; }
+  .help-intro .jn-print { width: min(54%, 190px); }
+  #content .help-page p, .help-page dd { font-size: 14px; }
+  .help-notes > div { grid-template-columns: 1fr; gap: 4px; padding: 9px 0; }
+  .help-controls { grid-template-columns: 1fr; }
+  .help-controls > div { grid-template-columns: 93px 1fr; gap: 8px; padding: 12px 0; }
+  .help-items li { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .help-items b { font-size: 17px; }
+  .help-items li > div { grid-column: 1 / -1; }
+  .help-items figure:first-of-type { border: 0; }
+  .help-items img { height: 108px; }
+  .help-footer { gap: 5px; }
+  .help-footer label { font-size: 13px; }
+  #help-start { padding: 0 18px; font-size: 15px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  #tutorial-help { --pad: 18px; grid-template-rows: 47px 39px minmax(0, 1fr) 51px; }
+  dialog:has(#tutorial-help) #close { top: 0; right: 6px; }
+  dialog:has(#tutorial-help) { height: 98dvh; border-width: 2px; }
+  .help-cover img { width: 25px; }
+  #content #help-title h2 { font-size: 17px; }
+  #help-title::before { font-size: 8px; margin-bottom: 2px; }
+  .help-intro { flex-direction: row; gap: 22px; padding: 16px 10px 16px 0; }
+  .help-intro .jn-print { width: 27%; }
+  #help-start { min-height: 39px; }
+}

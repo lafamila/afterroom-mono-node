@@ -17,7 +17,8 @@ async function shoot(name) {
 try {
   await page.goto(base)
   await page.waitForSelector('.online')
-  const button = await page.locator('#tutorial').boundingBox()
+  await page.click('#tutorial')
+  const button = await page.locator('#help-start').boundingBox()
   const x = Math.round(button.x + button.width / 2),
     y = Math.round(button.y + button.height / 2)
   await page.mouse.click(x, y)

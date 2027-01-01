@@ -110,6 +110,8 @@ try {
   await page.waitForSelector('#connection.online')
   assert.equal(await page.evaluate(() => window.probe.contexts), 0)
   await page.tap('#tutorial')
+  await page.check('#help-skip')
+  await page.tap('#help-start')
   await visibleRoom('start')
   await page.waitForFunction(() => window.probe.ctx?.state === 'running' && window.probe.peak() > .0001)
   const peak = await page.evaluate(() => window.probe.peak())

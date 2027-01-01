@@ -78,6 +78,7 @@ try {
   assert.equal(await page.locator('#progress.critical').count(), 0)
   await act(page, 'leave')
   await act(page, 'tutorial')
+  await page.click('#help-start')
   await reloadGame(page)
   await page.waitForFunction(() => window.lastWarning?.red === 0 && !document.querySelector('#progress.critical'))
   await page.keyboard.press('m')
