@@ -4,6 +4,19 @@ import test from 'node:test'
 import { kinds } from '../public/rules.mjs'
 
 const models = [...Object.keys(kinds), 'cabinetOpen', 'sprayEmpty']
+
+test('every item has distinct transparent current and past images for the tutorial', async () => {
+  for (const kind of Object.keys(kinds)) {
+    const images = await Promise.all(['', 'past/'].map(async era => {
+      const png = await readFile(new URL('../public/guide-items/' + era + kind + '.png', import.meta.url))
+      assert.equal(png.toString('ascii', 1, 4), 'PNG', kind)
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20), png[25]], [320, 240, 6], kind)
+      return png
+    }))
+    assert.ok(!images[0].equals(images[1]), kind + ' must show the two different eras')
+  }
+})
+
 async function mesh(name, period = 'past/') {
   return JSON.parse(await readFile(new URL('../public/models/' + period + name + '.json', import.meta.url)))
 }

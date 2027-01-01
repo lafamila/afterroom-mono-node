@@ -2,7 +2,7 @@
 
 ![칠판, 냉장고, 스탠드, 탐사원, 서류함, 의자, 페인트 스프레이, 빈 캔, 분필 상자, 라디오, 수첩, 자명종, 전화기, 휴대폰, 열린 서랍장, 손잡이와 비상구 밀대의 Blender 렌더](studio.png)
 
-[Afterroom.blend](Afterroom.blend)에 각 소품을 독립 메시로 담았다. Asset Browser에서 꺼내 쓰거나 F12로 전체 장면을 렌더할 수 있다. 게임은 [public/models](../public/models) 아래의 JSON 파일만 읽는다. Blender와 Python은 모델을 다시 만들 때만 필요하다.
+[Afterroom.blend](Afterroom.blend)에 각 소품을 독립 메시로 담았다. Asset Browser에서 꺼내 쓰거나 F12로 전체 장면을 렌더할 수 있다. 게임의 3D 장면은 [public/models](../public/models) 아래의 JSON 파일을 사용한다. Blender와 Python은 모델이나 도움말 이미지를 다시 만들 때만 필요하다.
 
 ## Blender MCP로 다시 만들기
 
@@ -74,3 +74,15 @@ node --test tests/period-models.test.mjs
 
 - `--stage <폴더>`를 지정하면 새 메시와 원본을 지정 폴더에서 먼저 검토할 수 있다. `--compare <폴더>`를 추가하면 전체 스튜디오, 가구, 소형 소품, 위에서 본 소품의 비교 렌더를 저장한다. 비교 시트는 위가 현재형, 아래가 과거형이다.
 - `cabinetOpen`과 `sprayEmpty`도 과거형을 갖는다. 칠판, 전화기 수화기 경계와 표시등, 열린 서랍의 바닥, 휴대폰 액정 색, 물건을 쥐는 점은 현재형과 같은 게임 좌표를 사용한다.
+
+## 튜토리얼 아이템 사진
+
+두 시대의 메시를 변경했다면 위 Blender MCP 환경에서 사진도 다시 렌더링한다.
+
+```sh
+/tmp/afterroom-models/bin/python -B modeling/guide_previews.py
+node --test tests/period-models.test.mjs
+npm run test:help
+```
+
+[guide_previews.py](guide_previews.py)는 웹에서 사용하는 삼각형, 법선, 색상을 Blender로 가져와 소품별로 현재·과거의 각도와 배율을 맞춘다. 기본 상태의 소품 12쌍을 [public/guide-items](../public/guide-items)와 그 아래 `past/`의 320×240 투명 PNG에 덮어쓴다. 이 작업은 게임 메시와 Blender 원본을 수정하지 않는다. 웹 서버는 저장된 이미지를 그대로 제공한다.
