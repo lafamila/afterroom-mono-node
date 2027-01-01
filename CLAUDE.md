@@ -24,7 +24,7 @@
 | 환경 변수 | .env.example 참조. 브라우저에 비밀값 및 토큰 전송 금지 |
 
 ## 검토
-public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성. npm run lint, npm run typecheck, npm test, npm run test:browser, npm run test:journal, npm run test:eras, npm run test:emotes, npm run test:mobile-recovery, npm run test:deadline, npm run test:spray, npm run test:progression, npm run test:auth, npm run test:friends 순으로 검증. 루트 계획은 ../.idea/completed/AFTERROOM.md. 소스 직접 실행으로 빌드 산출물 없음.
+public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성. npm run lint, npm run typecheck, npm test, npm run test:browser, npm run test:journal, npm run test:sharing, npm run test:eras, npm run test:emotes, npm run test:mobile-recovery, npm run test:deadline, npm run test:spray, npm run test:progression, npm run test:auth, npm run test:friends 순으로 검증. 루트 계획은 ../.idea/completed/AFTERROOM.md. 소스 직접 실행으로 빌드 산출물 없음.
 
 ## Build Artifact Retention
 [.build-artifacts.json](.build-artifacts.json) 기준. Node는 소스 그대로 실행하며 별도 번들은 없다. Blender 모델 원본, 편집 스크립트와 웹 메시를 함께 유지한다. 플랫폼별 최신 검증 빌드만 보존하는 루트 원칙 25를 따른다.
@@ -35,6 +35,10 @@ public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성
 화면은 방의 `propSet`으로 두 소품 세트 중 하나를 선택한다. 바닥, 서랍 안, 손에 들고 있는 물건 모두 같은 기준을 적용한다. Blender MCP 재생성 방법은 [모델링 문서](modeling/README.md)를 따른다.
 
 ## 게임 저장
-개인 탐사 수첩(`public/journal.mjs`)은 본인이 그린 도식과 화면 위치만 같은 탭의 sessionStorage에 기록한다. 사용자 ID, 방 코드와 게임 시작 시각으로 경기를 구분한다. 실제 방·시드·조건을 수첩에 전달하거나 기록을 서버에 보내지 않는다. 기존 메모용 소품 `notebook`은 게임 안에서 공유하는 별개 물건이다.
+개인 탐사 수첩(`public/journal.mjs`)은 본인이 그린 도식과 화면 위치만 같은 탭의 sessionStorage에 기록한다. 사용자 ID, 방 코드와 게임 시작 시각으로 경기를 구분한다. 일반 경기의 실제 방·시드·조건으로 지도를 자동 작성하지 않는다. 메모용 소품 `notebook`은 게임 안에서 글을 남기는 별개 물건이다.
+
+`POST /api/journal`은 현재 경기 참가자의 동의와 접근 거리를 확인한다. 직접 공유는 같은 방·시간대에서 가까운 두 사람이 요청과 수락을 마친 뒤에만 시작한다. `server/journal-sharing.mjs`는 변경된 도식과 지도 좌표 기준 커서를 교환하고 종료 시 삭제한다. 각 지도 화면의 중심·배율과 실행 취소 이력은 전송하지 않는다. 일반 상태 응답에는 참가자의 공유 상태와 상대 정보만 포함한다.
+
+칠판과 상호작용하면 분필 없이 도식이 기록된다. `server/game.mjs`는 칠판별·작성자별 사본을 경기 동안만 유지하며 과거 기록은 현재에도 반영한다. 칠판에서는 작성자를 선택해 저장 당시의 일지를 읽는다. `server/tutorial-journal.mjs`에 정의한 가상 탐사원의 예시는 튜토리얼에서만 생성한다.
 
 방·소품·세션은 단일 Node 프로세스가 관리한다. 코인, 보유 수량, 투표와 지급 내역은 서버 전용 DATA_DIR의 SQLite에 기록한다. 재시작 복구 시 같은 경기를 두 번 정산하지 않는다. 운영 컨테이너는 /app/.data에 영구 볼륨을 붙인다. 게스트 쿠키와 OhAuth 지갑은 별도 보관한다. 튜토리얼에는 정산·소모 경로가 없다.
