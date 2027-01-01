@@ -19,6 +19,17 @@ export const canRecordBoard = held => held?.kind === 'chalk'
 export const distance = (a,b) => Math.hypot(a.x-b.x,a.z-b.z)
 export const clamp = (x,min,max) => Math.max(min,Math.min(max,x))
 export const speed = run => run ? 5.4 : 2.85
+export const sprintMs = 5000
+export const windedMs = 3000
+export const windedSpeed = speed(false) * .6
+
+// Split a step that reaches the sprint limit; the rest is slow walking.
+export function travelDistance(ms, run, sprint, now) {
+  if (sprint?.windedUntil > now) return ms * windedSpeed / 1000
+  if (!run) return ms * speed(false) / 1000
+  const fast = Math.min(ms, sprint?.remaining || sprintMs)
+  return (fast * speed(true) + (ms-fast) * windedSpeed) / 1000
+}
 
 export function fits(room, objects, point, radius=.25) {
   for (const dx of [-radius,radius]) for (const dz of [-radius,radius]) {

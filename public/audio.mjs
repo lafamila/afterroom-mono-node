@@ -54,6 +54,32 @@ function alarmClock(ctx) {
   return buffer
 }
 
+// A short intake followed by a longer, darker exhale. Filtering the existing
+// noise into one finite buffer keeps the pauses intact across slow frames.
+function breathBuffer(ctx, noise) {
+  const rate = ctx.sampleRate
+  const buffer = ctx.createBuffer(1, rate * 3, rate)
+  const input = noise.getChannelData(0), output = buffer.getChannelData(0)
+  const low = 1 - Math.exp(-2 * Math.PI * 240 / rate)
+  function puff(start, duration, hz, peak, gain) {
+    const offset = Math.round(start * rate), count = Math.round(duration * rate)
+    const high = 1 - Math.exp(-2 * Math.PI * hz / rate)
+    let air = 0, bass = 0
+    for (let i = 0; i < count; i++) {
+      const t = i / count
+      const flow = Math.min(t / peak, (1 - t) / (1 - peak))
+      air += (input[offset + i] - air) * high * (1 - .38 * t)
+      bass += (air - bass) * low
+      output[offset + i] = (air - bass) * gain * flow * flow * (3 - 2 * flow)
+    }
+  }
+  for (const [start, force] of [[0, 1], [1, .76], [2.08, .48]]) {
+    puff(start, .24, 1680, .58, .145 * force)
+    puff(start + .29, .52 + start * .032, 890, .19, .34 * force)
+  }
+  return buffer
+}
+
 function position(source, camera) {
   const dx = (source.x ?? 0) - camera.x, dz = (source.z ?? 0) - camera.z
   const distance = Math.hypot(dx, dz)
@@ -151,6 +177,7 @@ export class Foley {
     this.beds = null
     this.bell = this.bellBuffer = this.answered = null
     this.alarm = this.doorAlarm = this.alarmBuffer = null
+    this.breath = this.breathBuffer = null
     this.nextStep = this.nextMix = 0
     let previous = ctx.state
     ctx.onstatechange = () => {
@@ -161,6 +188,7 @@ export class Foley {
       else if (ctx.state === 'running') {
         if (this.hidden) void this.suspend(ctx)
       } else if (wasRunning && !this.hidden && !this.muted) {
+        this.setBreath(0)
         // Recover once from an OS interruption. A denied resume can be
         // retried by the next gesture without a statechange/resume loop.
         void this.unlock()
@@ -195,6 +223,7 @@ export class Foley {
     }
     gain.value = 0
     this.playback(false)
+    this.setBreath(0)
     // Drop stale cues before pausing the clock. Only the next live room
     // snapshot may restart alarms, the exit phone and environmental beds.
     for (const name of ['bell', 'alarm', 'doorAlarm']) this.stopLoop(name)
@@ -206,6 +235,8 @@ export class Foley {
   }
 
   dispose() {
+    this.setBreath(0)
+    this.breathBuffer = null
     this.playback(false)
     if (this.ctx) {
       this.ctx.onstatechange = null
@@ -280,6 +311,23 @@ export class Foley {
     this.nextStep = this.ctx.currentTime + .12
     this.foot *= -1
     this.play('step', 'carpet', this.foot * .12, running ? 1 : .65)
+  }
+
+  setBreath(remainingMs) {
+    const ctx = this.ctx
+    const remaining = clamp(remainingMs, 0, 3000)
+    if (!remaining || this.hidden || this.muted || ctx?.state !== 'running') {
+      this.breath?.stop(ctx.currentTime)
+      this.breath = null
+      return
+    }
+    // Keep one source per recovery. A late activation joins at the live offset.
+    if (this.breath) return
+    const source = ctx.createBufferSource()
+    source.buffer = this.breathBuffer ??= breathBuffer(ctx, this.noise)
+    source.connect(this.direct)
+    source.start(ctx.currentTime, source.buffer.duration - remaining / 1000)
+    this.breath = source
   }
 
   play(event, kind, pan = 0, volume = 1) {
@@ -501,6 +549,7 @@ export class Foley {
   }
 
   ambience(room, objects = [], camera) {
+    if (!room) this.setBreath(0)
     const ctx = this.ctx
     if (!ctx || this.hidden || this.muted) return
     this.mixAlarms(room, camera)

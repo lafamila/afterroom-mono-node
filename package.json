@@ -23,6 +23,7 @@
     "test:pixel": "node scripts/test-pixel-browser.mjs",
     "test:pixel-paint": "node scripts/test-pixel-paint-browser.mjs",
     "test:pixel-render": "node scripts/test-pixel-render.mjs",
+    "test:sprint": "node scripts/test-sprint-browser.mjs",
     "test:eras": "node scripts/test-eras-browser.mjs",
     "test:mobile-recovery": "node scripts/test-mobile-recovery.mjs",
     "dev:social": "node scripts/test-workspace-auth.mjs --play",

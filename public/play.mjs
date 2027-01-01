@@ -1,4 +1,4 @@
-import { canRecordBoard, clamp, distance, kinds, reachable, smallItems, speed, walk } from './rules.mjs'
+import { canRecordBoard, clamp, distance, kinds, reachable, smallItems, travelDistance, walk } from './rules.mjs'
 import { createSprayer } from './spray.mjs'
 import { createRenderer } from './graphics/renderer.mjs'
 import { createJournal } from './journal.mjs'
@@ -480,7 +480,10 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
       if (!pixel && (horizontal || vertical)) look(horizontal * dt * 2.25, vertical * dt * 1.6)
       const forward = +keys.has('KeyW') - +keys.has('KeyS') - stickY
       const side = +keys.has('KeyD') - +keys.has('KeyA') + stickX
-      const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(stickX, stickY) > 0.88
+      const now = Date.now() + offset
+      const sprint = game.me.sprint
+      const run = !(sprint?.windedUntil > now) &&
+        (keys.has('ShiftLeft') || keys.has('ShiftRight') || Math.hypot(stickX, stickY) > 0.88)
       const c = Math.cos(camera.yaw),
         s = Math.sin(camera.yaw)
       const motion = pixel ? pixelMotion(keys, stickX, stickY) :
@@ -489,7 +492,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
         camera.yaw = motion.yaw
         turn = true
       }
-      const step = (dt * speed(run)) / Math.max(1, Math.hypot(motion.x, motion.z))
+      const step = travelDistance(dt*1000,run,sprint,now) / Math.max(1, Math.hypot(motion.x, motion.z))
       const x = camera.x,
         z = camera.z
       if (Math.hypot(dx, dz) < 1.4)
@@ -530,6 +533,7 @@ export function createPlay({ $, audio, send, request, open, close, toast, escape
 
   function renderFrame(time) {
     const now = game.ended ?? Date.now() + offset
+    audio.setBreath(game.result || !graphics.hidden ? 0 : Math.max(0,(game.me.sprint?.windedUntil ?? 0) - now))
     const warning = deadlineEffects(game, now, reduced.matches)
     camera.warning = warning.intensity
     camera.roll = warning.roll

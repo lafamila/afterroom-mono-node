@@ -1,5 +1,6 @@
 import { generate, packedEffect, passage, tutorialWorld } from './world.mjs'
-import { canRecordBoard, distance, doorRattleSeconds, kinds, reachable, smallItems, speed, sprayCapacity, sprayReach, walk } from '../public/rules.mjs'
+import { canRecordBoard, distance, doorRattleSeconds, kinds, reachable, smallItems, sprayCapacity, sprayReach } from '../public/rules.mjs'
+import { movePlayer, sprintView } from './movement.mjs'
 import { emoteDuration, emotes } from '../public/emotes.mjs'
 import { meterPaint } from '../public/paint-budget.mjs'
 import { paintHit, paintPoint } from '../public/walls.mjs'
@@ -50,7 +51,7 @@ export class Game {
     this.players=members.map(({id,name,loadout},i)=>({
       id,name,...(this.tutorial?{x:0,z:6,yaw:0}:spawn(i)),
       bag:this.tutorial?[]:[...(loadout??[])],
-      room:0,past:false,jumps:0,held:null,emote:null,stillSince:now,lastMove:now,budget:.2,chat:[],events:[]
+      room:0,past:false,jumps:0,held:null,emote:null,stillSince:now,lastMove:now,budget:200,chat:[],events:[]
     }))
     this.layers=[structuredClone(this.origins),structuredClone(this.origins)]
     const other=this.world.goalPast ? 0 : 1
@@ -327,19 +328,7 @@ export class Game {
     const p=this.players.find(v=>v.id===id)
     const room=this.world.rooms[p.room]
     const objects=this.objects(p)
-    if(a.type==='move') {
-      requireRule([a.dx,a.dz,a.yaw].every(Number.isFinite)&&Math.hypot(a.dx,a.dz)<=2,'잘못된 이동입니다.')
-      const available=Math.min(.45,p.budget+(now-p.lastMove)/1000)
-      const seconds=Math.hypot(a.dx,a.dz)/speed(a.run)
-      const scale=seconds>available?available/seconds:1
-      const {x,z}=p
-      walk(room,objects,p,a.dx*scale,a.dz*scale)
-      if(p.x!==x||p.z!==z) p.stillSince=now
-      p.yaw=a.yaw%(2*Math.PI)
-      p.lastMove=now
-      p.budget=Math.max(0,available-seconds)
-      return
-    }
+    if(a.type==='move') return movePlayer(p,a,now,room,objects)
     if(a.type==='emote') {
       requireRule(emotes.some(e=>e.kind===a.kind),'알 수 없는 동작입니다.')
       requireRule(a.yaw===undefined||Number.isFinite(a.yaw),'잘못된 방향입니다.')
@@ -534,7 +523,8 @@ export class Game {
     return {
       tutorial:this.tutorial,coins:this.coins,started:this.started,deadline:this.deadline,result:this.result,ended:this.ended,
       reached:this.players.filter(p=>this.atGoal(p)).length,sharing:this.sharing.view(id),
-      room:{...room,pixel,propSet:+me.past,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},me:{...visiblePose(me),bag:me.bag,jumps:me.jumps},
+      room:{...room,pixel,propSet:+me.past,alarms:this.alarms(me,room),paint:mural?.strokes??[],paintVersion:mural?.version??0},
+      me:{...visiblePose(me),bag:me.bag,jumps:me.jumps,sprint:sprintView(me,now)},
       players:this.players.filter(p=>p!==me&&me.room===p.room&&me.past===p.past)
         .map(p=>({id:p.id,name:p.name,...visiblePose(p)})),
       objects:this.objects(me).map(o=>displayObject(o,this.layers[+me.past],ringing)),chat:me.chat,events:me.events

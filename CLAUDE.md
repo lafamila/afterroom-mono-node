@@ -30,6 +30,8 @@ public/ 브라우저, server/ 경기 및 세션, modeling/ Blender 모델 생성
 [.build-artifacts.json](.build-artifacts.json) 기준. Node는 소스 그대로 실행하며 별도 번들은 없다. Blender 모델 원본, 편집 스크립트와 웹 메시를 함께 유지한다. 플랫폼별 최신 검증 빌드만 보존하는 루트 원칙 25를 따른다.
 
 ## 방과 시간대
+달리기는 두 모드에 공통으로 적용한다. `server/movement.mjs`는 실제 이동 거리와 경과 시간으로 5초를 한도로 적용하고 소진 후 3초 동안 느린 걸음으로 제한한다. `me.sprint`는 본인에게만 전달한다. `public/rules.mjs`의 `travelDistance`는 서버와 로컬 이동 예측에서 함께 사용한다. `npm run test:sprint`로 두 시점의 실제 입력과 서버 속도를 비교한다.
+
 서버가 시드에 따라 방 연결과 목표 시간대를 정한다. `server/world.mjs`의 `passage`는 문에 `past` 값이 없으면 시간대를 유지하고, 값이 있으면 그 시간대로 전환한다. 소지품의 `shift` 효과는 일반 이동의 결과를 반전한다. 마지막 문은 목표 시간대에서만 탈출 방으로 연결되며, 다른 시간대에서는 그 시간대의 시작 방으로 돌아간다. `server/game.mjs`는 이동과 자명종 판정에 같은 경로를 사용한다. 목표 전화기와 도착 판정은 목표 시간대에만 존재한다. `tests/era-routes.test.mjs`에서 빈손으로 탈출할 수 있는지 경로 탐색과 실제 이동 명령으로 검증한다.
 
 화면은 방의 `propSet`으로 두 소품 세트 중 하나를 선택한다. 바닥, 서랍 안, 손에 들고 있는 물건 모두 같은 기준을 적용한다. 튜토리얼 도움말의 아이템 탭은 3D에서 `public/guide-items/`의 사진을, 도트 모드에서 실제 플레이와 같은 `public/pixel/props.png`를 사용한다. Blender MCP와 도트 원화의 재생성 방법은 [모델링 문서](modeling/README.md)를 따른다.
