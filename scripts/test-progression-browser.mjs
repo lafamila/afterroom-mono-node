@@ -85,6 +85,7 @@ async function chalkboard(page) {
   assert.equal(await page.locator('#jn-plane .jn-room').count(), 0)
   await shot(page, 'board-compare')
   await page.click('#jn-new')
+  await page.click('#jn-picker [data-shape=rect]')
   await page.click('#jn-context [data-action=object]')
   await page.click('[data-kind=lamp]')
   await shot(page, 'board-notes')

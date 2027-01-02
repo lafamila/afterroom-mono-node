@@ -68,6 +68,7 @@ try {
   await page.waitForSelector('#my-emote:visible')
   await page.keyboard.press('m')
   await page.click('#jn-new')
+  await page.click('#jn-picker [data-shape=rect]')
   await page.waitForSelector('.jn-room')
   remaining(0)
   await page.locator('#dialog').filter({ hasText: '제한 시간 종료' }).waitFor()

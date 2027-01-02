@@ -149,6 +149,15 @@ async function overlap(p, mobile, hit, tool, open) {
   await hit(selector(a.id) + ' .jn-stack')
   assert.equal(await top(b.id), b.id)
   assert.deepEqual(await p.locator('.jn-tag text').allTextContents(), ['소지'])
+  // A temporary stacking override must also choose the destination of a drop.
+  const icon = await p.locator(selector(b.id) + ' .jn-object').boundingBox()
+  await drag(p,mobile,icon.x+icon.width/2,icon.y+icon.height/2,28,0)
+  const stacked = (await saved()).data.rooms
+  assert.deepEqual(stacked.map(r=>r.objects.length),[1,1])
+  assert.ok(stacked[1].objects[0].x > 0)
+  await tool('undo')
+  assert.deepEqual((await saved()).data,dropped.data)
+  await hit(selector(a.id) + ' .jn-stack')
   // Pull the previously hidden room out by its left border.
   const cover = await box(b.id)
   await drag(p, mobile, cover.x + 2, cover.y + cover.height * .3, -dx, -dy)
@@ -187,7 +196,10 @@ async function draw(p, mobile) {
     const node = p.locator(selector).nth(i)
     return mobile ? node.tap() : node.click()
   }
-  const tool = action => hit('[data-action="' + action + '"]')
+  const tool = async action => {
+    await hit('[data-action="' + action + '"]')
+    if (action === 'room') await hit('#jn-picker [data-shape=rect]')
+  }
   const addDoor = async side => {
     await tool('door')
     await hit('[data-side=' + side + ']')
@@ -377,6 +389,121 @@ async function draw(p, mobile) {
   console.log(device, 'room, door, object, route, condition, pan, move, zoom, undo, reload and isolation passed.')
 }
 
+// Run on an empty page to keep this independent of the sample route above.
+async function observations(p,mobile) {
+  const device = mobile ? 'touch' : 'desktop'
+  const hit = selector => mobile ? p.tap(selector) : p.click(selector)
+  const entry = () => p.evaluate(() => JSON.parse(sessionStorage.getItem('afterroom.journal.v1')).data)
+  const add = async shape => {
+    await hit('#jn-new')
+    await hit('#jn-picker [data-shape='+shape+']')
+  }
+  const press = state => hit('#jn-context [data-state='+state+']')
+  const scroll = () => p.locator('#jn-plane').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)
+  const pin = p.locator('#jn-plane .jn-object').first()
+  async function shift(x,y,cancel = false) {
+    const icon = await pin.boundingBox(), zoom = await scroll()
+    const before = await entry()
+    await drag(p,mobile,icon.x+icon.width/2,icon.y+icon.height/2,x*zoom,y*zoom,{
+      cancel,
+      during:async()=>{
+        await p.waitForSelector('#jn-plane .jn-object.jn-dragging')
+        assert.equal(await p.locator('.jn-room.jn-dragging').count(),0)
+        assert.deepEqual(await entry(),before)
+      },
+    })
+    await p.waitForSelector('.jn-dragging',{state:'detached'})
+  }
+  await hit('#jn-new')
+  const choices=p.locator('#jn-picker [data-shape]')
+  assert.deepEqual(await choices.evaluateAll(nodes=>nodes.map(n=>n.dataset.shape)),['rect','cross','left','top'])
+  assert.equal(new Set(await choices.evaluateAll(nodes=>nodes.map(n=>n.querySelector('polygon').getAttribute('points')))).size,4)
+  await shot(p,device+'-shapes')
+  if(mobile) await hit('#jn-picker [data-action=cancel]')
+  else await p.keyboard.press('Escape')
+  await p.waitForSelector('#jn-picker',{state:'hidden'})
+  assert.equal(await p.locator('.jn-room').count(),0)
+
+  await add('cross')
+  await hit('#jn-context [data-action=door]')
+  await hit('[data-side=right]')
+  await hit('#jn-context [data-action=object]')
+  await hit('#jn-picker [data-kind=fridge]')
+  await hit('#jn-plane .jn-object')
+  await press('on')
+  assert.equal(await pin.locator('.jn-state').innerText(),'ON')
+  await press('on')
+  assert.equal(await pin.locator('.jn-state').count(),0)
+  await press('off')
+  const before=await entry()
+  await shift(-44,0,true)
+  assert.deepEqual(await entry(),before)
+  await shift(80,72)
+  assert.deepEqual(await entry(),before,'empty corners of a cross cannot receive an object')
+  await shift(-54,0)
+  const moved=await entry()
+  const [first]=moved.rooms, [item]=first.objects
+  assert.equal(first.shape,'cross')
+  assert.equal(first.x,before.rooms[0].x)
+  assert.equal(first.y,before.rooms[0].y)
+  assert.ok(Math.abs(item.x+54)<=1 && Math.abs(item.y-6)<=1)
+  assert.equal(item.state,'off')
+  if (!mobile) {
+    await p.keyboard.press('ArrowRight')
+    assert.equal((await entry()).rooms[0].objects[0].x,item.x+1)
+    await p.keyboard.press('Control+z')
+    assert.deepEqual(await entry(),moved)
+    await hit('#jn-plane .jn-object')
+  }
+  await hit('#jn-plane .jn-door')
+  await hit('#jn-actions [data-condition=on]')
+  assert.equal(await pin.locator('.jn-state').innerText(),'OFF')
+  assert.equal(await p.textContent('.jn-condition .jn-tag text'),'ON')
+  await shot(p,device+'-observation')
+
+  await add('top')
+  await hit('#jn-zoom [data-action=fit]')
+  const original=await entry()
+  const [,second]=original.rooms
+  const old = await p.getAttribute('.jn-condition .jn-stroke','d')
+  await shift(second.x-first.x-item.x+15,second.y-first.y-item.y+12)
+  const updated=await entry()
+  assert.equal(updated.rooms[0].objects.length,0)
+  assert.equal(updated.rooms[1].shape,'top')
+  const [arrived]=updated.rooms[1].objects
+  assert.ok(Math.abs(arrived.x-15)<=1 && Math.abs(arrived.y-12)<=1)
+  assert.equal(arrived.id,item.id)
+  assert.equal(arrived.state,'off')
+  assert.deepEqual(updated.links,original.links)
+  assert.notEqual(await p.getAttribute('.jn-condition .jn-stroke','d'),old)
+  await hit('#jn-foot [data-action=undo]')
+  assert.deepEqual(await entry(),original)
+  await hit('#jn-foot [data-action=redo]')
+  assert.deepEqual(await entry(),updated)
+  await shot(p,device+'-transfer')
+  await p.reload()
+  await p.waitForSelector('#play:visible')
+  if (mobile) await hit('#touchJournal')
+  else await p.keyboard.press('m')
+  await p.waitForSelector('#jn-plane .jn-object .jn-state')
+  assert.deepEqual(await entry(),updated)
+  assert.equal(await pin.locator('.jn-state').innerText(),'OFF')
+  await hit('#jn-plane .jn-room[data-shape=top] .jn-box span')
+  await hit('#jn-context [data-action=object]')
+  await hit('#jn-picker [data-kind=cabinet]')
+  await hit('#jn-plane .jn-object:last-child')
+  await press('open')
+  assert.equal(await p.innerText('.jn-object.is-selected .jn-state'),'열림')
+  await press('closed')
+  assert.equal(await p.innerText('.jn-object.is-selected .jn-state'),'닫힘')
+  await add('left')
+  await add('rect')
+  await hit('#jn-zoom [data-action=fit]')
+  assert.equal(await p.locator('.jn-room').count(),4)
+  await shot(p,device+'-shapes-map')
+  console.log(device,'four shapes, cancelled and cross-room object drops, independent states, undo and reload passed.')
+}
+
 try {
   if (output) await mkdir(output, { recursive: true })
   await new Promise((ok, fail) => server.on('error', fail).listen(0, '127.0.0.1', ok))
@@ -429,11 +556,19 @@ try {
   await act(a, 'leave')
   await act(b, 'leave')
   for (const p of [a, b]) await p.waitForSelector('#home:visible')
+  await b.setViewportSize({width:390,height:844})
   await b.tap('#tutorial')
   await b.tap('#help-start')
   await b.tap('#touchJournal')
   await b.waitForSelector('#jn-intro')
   assert.equal(await b.locator('.jn-room').count(), 0)
+  await observations(b,true)
+  await act(b,'leave')
+  await a.click('#tutorial')
+  await a.click('#help-start')
+  await a.keyboard.press('m')
+  await a.waitForSelector('#jn-intro')
+  await observations(a,false)
   assert.deepEqual(errors, [])
   console.log('Separate player records, text notebook, chat, gear and fresh tutorial passed.')
 } finally {

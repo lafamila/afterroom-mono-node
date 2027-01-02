@@ -43,10 +43,11 @@ async function roomCount(p, own, other) {
     document.querySelectorAll('#jn-peer-plane .jn-room').length === b, [own, other])
 }
 
-async function add(p, kind) {
+async function add(p, kind, shape = 'rect') {
   const touch = p === peer
   const press = selector => touch ? p.tap(selector) : p.click(selector)
   await press('#jn-new')
+  await press('#jn-picker [data-shape=' + shape + ']')
   await press('#jn-context [data-action=object]')
   await press('#jn-picker [data-kind=' + kind + ']')
 }
@@ -104,7 +105,7 @@ async function meet() {
   await Promise.all([orient(host, Math.PI / 2), orient(peer, -Math.PI / 2)])
   await host.keyboard.press('m')
   await peer.tap('#touchJournal')
-  await add(host, 'fridge')
+  await add(host, 'fridge', 'cross')
   await add(peer, 'radio')
   await Promise.all([closeJournal(host), closeJournal(peer)])
   assert.equal(journalRequests.length, 0)
@@ -133,6 +134,46 @@ async function meet() {
   assert.match(await host.innerText('#jn-peer-plane'), /라디오/)
   assert.deepEqual((await personal(peer)).rooms[0].objects.map(o => o.kind), ['radio'])
   console.log('Nearby interaction, decline, consent and mirrored ownership passed.')
+}
+
+// Read the peer's rendered pin in paper coordinates, independent of zoom and pan.
+async function fridgeCopy(label, preview = false) {
+  await peer.waitForFunction(([label, preview]) => {
+    const plane = document.getElementById('jn-peer-plane')
+    const pin = plane.querySelector('.jn-room[data-shape=cross] .jn-object')
+    if (!pin?.closest('[inert]') || pin.classList.contains('jn-dragging') !== preview ||
+        pin.querySelector('.jn-state')?.textContent !== label) return false
+    const room = pin.closest('.jn-room').getBoundingClientRect()
+    const icon = pin.getBoundingClientRect()
+    const zoom = new DOMMatrix(getComputedStyle(plane).transform).a
+    const x = (icon.x - room.x + (icon.width - room.width) / 2) / zoom
+    const y = (icon.y - room.y + (icon.height - room.height) / 2) / zoom
+    return Math.hypot(x - 42, y - 12) < 2
+  }, [label, preview])
+}
+
+async function moveFridge() {
+  await host.click('#jn-zoom [data-action=fit]')
+  const icon = host.locator('#jn-plane .jn-room[data-shape=cross] .jn-object')
+  await icon.click()
+  await host.click('#jn-context [data-state=off]')
+  const before = await personal(host)
+  const zoom = await host.locator('#jn-plane').evaluate(el => new DOMMatrix(getComputedStyle(el).transform).a)
+  const box = await icon.boundingBox()
+  const x = box.x + box.width / 2, y = box.y + box.height / 2
+  await host.mouse.move(x, y)
+  await host.mouse.down()
+  await host.mouse.move(x + 42 * zoom, y + 6 * zoom, { steps:5 })
+  await fridgeCopy('OFF', true)
+  assert.deepEqual(await personal(host), before, 'a live preview must not commit an edit')
+  await shot(peer, 'live-object-drag')
+  await host.mouse.up()
+  await fridgeCopy('OFF')
+  const room = (await personal(host)).rooms[0]
+  assert.deepEqual([room.x, room.y], [before.rooms[0].x, before.rooms[0].y])
+  const [item] = room.objects
+  assert.equal(item.state, 'off')
+  assert.ok(Math.hypot(item.x - 42, item.y - 12) < 2, 'pin saved relative to the room centre')
 }
 
 async function compare() {
@@ -166,6 +207,7 @@ async function compare() {
   const icon = await peer.locator('#jn-peer-plane .jn-object').boundingBox()
   await peer.touchscreen.tap(icon.x + icon.width / 2, icon.y + icon.height / 2)
   await expectCursor(host, '#jn-board', '.jn-object')
+  assert.equal(await peer.locator('#jn-peer .is-selected, #jn-context [data-state]').count(), 0)
   await shot(host, 'two-cursors')
   assert.equal(await host.locator('#jn-peer .is-selected').count(), 0)
   const saved = await personal(host)
@@ -187,16 +229,17 @@ async function compare() {
   assert.equal(await transform(peer, '#jn-plane'), own)
   assert.deepEqual(await personal(host), saved)
   assert.deepEqual(await personal(peer), peerSaved)
-  const box = await host.locator('#jn-plane .jn-box').boundingBox()
-  await host.mouse.move(box.x + 30, box.y + 30)
+  const box = await host.locator('#jn-plane .jn-box span').boundingBox()
+  await host.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await host.mouse.down()
-  await host.mouse.move(box.x + 69, box.y + 87, { steps:5 })
+  await host.mouse.move(box.x + box.width / 2 + 39, box.y + box.height / 2 + 57, { steps:5 })
   await peer.waitForSelector('#jn-peer-plane .jn-dragging')
   await shot(peer, 'live-drag')
   await host.mouse.up()
   await peer.waitForSelector('#jn-peer-plane .jn-dragging', { state:'detached' })
   const moved = await personal(host)
   assert.notEqual(moved.rooms[0].x, saved.rooms[0].x)
+  await moveFridge()
   assert.deepEqual(await personal(peer), peerSaved)
   await Promise.all([add(peer, 'lamp'), add(host, 'clock')])
   await Promise.all([roomCount(peer, 2, 2), roomCount(host, 2, 2)])
@@ -216,6 +259,7 @@ async function compare() {
   await host.click('[data-action=redo]')
   await peer.waitForFunction(() => document.querySelectorAll('#jn-peer-plane .jn-object').length === 2)
   await Promise.all([connectRooms(host, false), connectRooms(peer, true)])
+  await fridgeCopy('OFF') // The fridge is off even though its door condition is ON.
   for (const [page, condition, era] of [[host, 'OFF', '현재'], [peer, 'ON', '과거']]) {
     await page.waitForFunction(([condition, era]) =>
       document.querySelector('#jn-peer-plane .jn-condition text')?.textContent === condition &&
@@ -267,6 +311,9 @@ async function archive(third) {
   await saveBoard(host)
   await shot(host, 'board-first')
   await host.keyboard.press('m')
+  await host.click('#jn-zoom [data-action=fit]')
+  await host.click('#jn-plane .jn-room[data-shape=cross] .jn-object')
+  await host.click('#jn-context [data-state=on]')
   await add(host, 'spray')
   await closeJournal(host)
   await toBoard(peer)
@@ -276,6 +323,7 @@ async function archive(third) {
   await roomCount(peer, 2, 2)
   assert.equal(await peer.innerText('#jn-source'), '칠판 기록')
   assert.equal(await peer.locator('.jn-cursor').count(), 0)
+  await fridgeCopy('OFF')
   await closeJournal(peer)
   assert.equal(journalRequests.filter(r => r.type === 'saveBoard').length, 1)
   await peer.tap('#bag [data-slot="0"]')
@@ -315,6 +363,7 @@ async function archive(third) {
   await peer.tap('#hint [data-key=KeyE]')
   await peer.getByRole('button', { name:'선우' }).tap()
   await roomCount(peer, 3, 3)
+  await fridgeCopy('ON')
   await peer.setViewportSize({ width:844, height:390 })
   await peer.tap('#jn-peer-zoom [data-action=fit]')
   await peer.tap('#jn-zoom [data-action=fit]')

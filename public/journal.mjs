@@ -1,15 +1,17 @@
 import { clamp } from './rules.mjs'
 import { comparePages } from './journal-comparison.mjs'
-import { createMap, roomLimit } from './journal-map.mjs'
+import { createMap, roomLimit, objectLimit, objectStates } from './journal-map.mjs'
 import { half, freePlace, fitView, zoomAt } from './journal-layout.mjs'
-import { journalPage, drawPaper, paintPaper, previewRoom, toolsHTML, roomTools, routeTools } from './journal-view.mjs'
+import { insideRoom, numberTab, objectPoint } from './journal-floor.mjs'
+import { journalPage, drawPaper, paintPaper, previewDrag, toolsHTML,
+  roomTools, routeTools, stateTools, pickerHTML } from './journal-view.mjs'
 
 const storageKey = 'afterroom.journal.v1'
 const origin = () => ({ x: 0, y: 0, zoom: 1 })
 
 export function createJournal({ $, open, close, audio, toast }) {
   let scope, map = createMap(), view = origin()
-  let chosen, mode, board, plane, pins, cancelInput, anchor, resize, comparison, personalView
+  let chosen, mode, board, plane, pins, foremost, cancelInput, anchor, resize, comparison, personalView
 
   // Peer pages and cursors stay out of the editor's history and local save.
   function start(player, lobby, started) {
@@ -99,6 +101,22 @@ export function createJournal({ $, open, close, audio, toast }) {
           top = y - r + 32 * view.zoom + 5
         }
       }
+    } else if (anchor.item) {
+      // Keep the next tap free to connect a door, even near a wall.
+      const gap = anchor.item.size * view.zoom / 2 + 9
+      const positions = [[left,y-gap-bh],[left,y+gap],[x+gap,y-bh/2],[x-gap-bw,y-bh/2]]
+      let best = Infinity
+      for (const [a,b] of positions) {
+        const l = clamp(a,5,w-bw-5), t = clamp(b,5,h-bh-5)
+        let cost = Math.abs(l-a)+Math.abs(t-b)
+        for (const p of anchor.marks) {
+          const u = x+(p.x-anchor.x)*view.zoom, v = y+(p.y-anchor.y)*view.zoom
+          const margin = (p.size ?? 38)*view.zoom/2
+          if (u+margin>l && u-margin<l+bw && v+margin>t && v-margin<t+bh)
+            cost += p.id === chosen ? 10000 : p.kind ? 20 : 1000
+        }
+        if (cost < best) { best = cost; left = l; top = t }
+      }
     } else if (anchor.vertical) {
       const gap = Math.max(28, 51 * view.zoom)
       const fitsRight = x + gap + bw <= w - 5
@@ -113,9 +131,10 @@ export function createJournal({ $, open, close, audio, toast }) {
     bar.style.top = Math.round(clamp(top, 5, h - bh - 5)) + 'px'
   }
 
-  function renderTools(links) {
+  function renderTools({visible:links, labels}) {
     const bar = $('jn-context')
     const room = !mode && roomById(chosen)
+    const item = !mode && pins.get(chosen)
     const route = plane.querySelector('.jn-route.is-selected')
     if (room) {
       const topDoor = room.doors.find(d => d.side === 'top')
@@ -125,6 +144,15 @@ export function createJournal({ $, open, close, audio, toast }) {
       bar.classList.toggle('jn-compact', !!topDoor)
       bar.setAttribute('aria-label', '방 편집')
       bar.innerHTML = roomTools(room)
+    } else if (item?.kind && objectStates(item.kind).length) {
+      const tabs = map.data.rooms.map(r => {
+        const tab = numberTab(r)
+        return { x:r.x+tab.x, y:r.y+tab.y, size:32 }
+      })
+      anchor = { x:item.x, y:item.y, item, marks:[...pins.values(), ...labels, ...tabs] }
+      bar.className = 'jn-state-tools'
+      bar.setAttribute('aria-label', '사물 현재 상태')
+      bar.innerHTML = stateTools(item)
     } else if (route) {
       const { x, y, axis } = route.dataset
       if (anchor?.link !== chosen) anchor = { link: chosen, x: +x, y: +y, vertical: axis === 'vertical' }
@@ -153,14 +181,19 @@ export function createJournal({ $, open, close, audio, toast }) {
     root.querySelector('[data-action=undo]').disabled = !map.canUndo
     root.querySelector('[data-action=redo]').disabled = !map.canRedo
     $('jn-zoom').hidden = empty
-    $('jn-picker').hidden = mode !== 'object'
+    const choosing = mode === 'object' || mode === 'room'
+    const picker = $('jn-picker')
+    picker.hidden = !choosing
+    if (choosing) picker.innerHTML = pickerHTML(mode)
+    else picker.replaceChildren()
     for (const el of [board, $('jn-head'), $('jn-foot'), $('jn-peer'), $('jn-zoom')]) {
-      if (el) el.inert = mode === 'object'
+      if (el) el.inert = choosing
     }
     const paper = drawPaper(plane, map.data, chosen, mode === 'door', front)
     pins = paper.pins
+    foremost = paper.foremost
     $('jn-actions').innerHTML = toolsHTML(map.data, pins, chosen, mode === 'door')
-    renderTools(paper.visible)
+    renderTools(paper)
     paintView()
   }
 
@@ -176,10 +209,10 @@ export function createJournal({ $, open, close, audio, toast }) {
     audio.play('write', 'notebook', 0, .28)
   }
 
-  function addRoom() {
+  function addRoom(shape) {
     const { rooms } = map.data
     const p = freePlace(rooms, view, board.clientHeight > board.clientWidth)
-    const id = map.addRoom(p.x, p.y)
+    const id = map.addRoom(p.x, p.y, shape)
     if (!id) return
     // The first room brings the footer back into the available paper area.
     if (!rooms.length) $('journal').classList.remove('jn-empty')
@@ -189,6 +222,20 @@ export function createJournal({ $, open, close, audio, toast }) {
   }
 
   const roomById = id => map.data.rooms.find(r => r.id === id)
+
+  function roomAt(p) {
+    const contains = room => room && insideRoom(room,p.x-room.x,p.y-room.y)
+    const active = roomById(foremost)
+    if (contains(active)) return active
+    return [...map.data.stack].reverse().map(roomById).find(contains)
+  }
+
+  function moveItem(item, room, x, y) {
+    const drop = objectPoint(room,x,y,pins,item.id)
+    if (!drop || !map.moveObject(item.id,room.id,drop.x,drop.y)) return false
+    edited(item.id)
+    return true
+  }
 
   // The centre of a long route may be on another part of the sheet.
   function nearRoutePoint(x, y, limit) {
@@ -233,7 +280,11 @@ export function createJournal({ $, open, close, audio, toast }) {
   }
 
   function action(name) {
-    if (name === 'room') return addRoom()
+    if (name === 'room' || name === 'object') {
+      select(chosen, name)
+      $('jn-picker').querySelector('[data-kind],[data-shape]').focus({preventScroll:true})
+      return
+    }
     if (name === 'undo' || name === 'redo') {
       if (map[name]()) edited(null)
     } else if (name === 'fit') {
@@ -243,16 +294,13 @@ export function createJournal({ $, open, close, audio, toast }) {
     } else if (name === 'in' || name === 'out') zoom(name === 'in' ? 1.2 : 1 / 1.2)
     else if (name === 'remove') remove()
     else if (name === 'cancel') cancel()
-    else if (name === 'door' || name === 'object') {
+    else if (name === 'door') {
       const room = roomById(chosen)
-      if (name === 'door') {
-        const limit = half + 30
-        if ((Math.abs(room.x - view.x) + limit) * view.zoom > board.clientWidth / 2 ||
-            (Math.abs(room.y - view.y) + limit) * view.zoom > board.clientHeight / 2 || view.zoom < .6)
-          view = frame([room])
-      }
+      const limit = half + 30
+      if ((Math.abs(room.x - view.x) + limit) * view.zoom > board.clientWidth / 2 ||
+          (Math.abs(room.y - view.y) + limit) * view.zoom > board.clientHeight / 2 || view.zoom < .6)
+        view = frame([room])
       select(chosen, name)
-      if (name === 'object') $('jn-picker').querySelector('[data-kind]').focus({ preventScroll: true })
     }
   }
 
@@ -270,6 +318,12 @@ export function createJournal({ $, open, close, audio, toast }) {
       return select(+d.next)
     }
     if (d.action) return action(d.action)
+    if (d.shape) return addRoom(d.shape)
+    if (d.state) {
+      const value = pins.get(chosen)?.state === d.state ? '' : d.state
+      if (map.setObjectState(chosen, value)) edited(chosen)
+      return
+    }
     const box = control.closest('.jn-room')
     if (box && view.zoom < .62 && !mode) {
       const room = roomById(+box.dataset.room)
@@ -312,6 +366,15 @@ export function createJournal({ $, open, close, audio, toast }) {
         cancelInput?.(false)
         close()
       }
+    } else if (!mode && e.code.startsWith('Arrow') && pins.get(chosen)?.kind) {
+      e.preventDefault()
+      if (cancelInput?.()) return
+      const item = pins.get(chosen)
+      const step = e.shiftKey ? 10 : 1
+      const dx = (e.code === 'ArrowRight' ? 1 : e.code === 'ArrowLeft' ? -1 : 0) * step
+      const dy = (e.code === 'ArrowDown' ? 1 : e.code === 'ArrowUp' ? -1 : 0) * step
+      if (moveItem(item,item.room,item.x-item.room.x+dx,item.y-item.room.y+dy))
+        plane.querySelector('.jn-object.is-selected')?.focus({preventScroll:true})
     } else if ((e.code === 'Backspace' || e.code === 'Delete') && !mode) {
       e.preventDefault()
       if (cancelInput?.()) return
@@ -340,9 +403,10 @@ export function createJournal({ $, open, close, audio, toast }) {
 
     // The grab point stays under the pointer as the paper scrolls beneath it.
     function position(p) {
+      const origin = drag.item ?? drag.room
       return {
-        x: drag.room.x + (p.x - drag.start.x) / view.zoom + view.x - drag.view.x,
-        y: drag.room.y + (p.y - drag.start.y) / view.zoom + view.y - drag.view.y,
+        x: origin.x + (p.x - drag.start.x) / view.zoom + view.x - drag.view.x,
+        y: origin.y + (p.y - drag.start.y) / view.zoom + view.y - drag.view.y,
       }
     }
     function edge(value, size) {
@@ -360,9 +424,9 @@ export function createJournal({ $, open, close, audio, toast }) {
         frameId = requestAnimationFrame(preview)
       }
       drag.time = time
-      const moving = { id:drag.room.id, ...position(p) }
+      const moving = { id:drag.room.id, ...position(p), ...(drag.item ? {objectId:drag.item.id} : {}) }
       track(p, moving)
-      previewRoom(plane, drag.element, map.data, moving, chosen)
+      previewDrag(plane, drag.element, map.data, moving, chosen)
     }
 
     function resetDrag(redraw) {
@@ -419,9 +483,10 @@ export function createJournal({ $, open, close, audio, toast }) {
       // A line over a room is still selectable with a tap, but a drag should
       // pick up the paper underneath it rather than pan the entire map.
       const element = target.closest('.jn-room') ?? (target.hasAttribute('data-link')
-        ? document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.jn-room')) : null)
+        ? document.elementsFromPoint(e.clientX, e.clientY).find(el => el.matches('.jn-box'))?.closest('.jn-room') : null)
       const room = !other && element && !mode && !target.matches('.jn-stack') ? roomById(+element.dataset.room) : null
-      drag = { id: e.pointerId, start: p, room, element, view:camera() }
+      const item = room && target.matches('.jn-object') ? pins.get(+target.dataset.pin) : null
+      drag = { id:e.pointerId, start:p, room, item, element:item ? target : element, view:camera() }
     }
 
     surface.onpointermove = e => {
@@ -468,7 +533,17 @@ export function createJournal({ $, open, close, audio, toast }) {
       if (!fingers.delete(e.pointerId)) return
       cancelAnimationFrame(frameId)
       frameId = null
-      if (moved && drag?.room) {
+      if (moved && drag?.item) {
+        const p = position(point(e))
+        const destination = roomAt(p)
+        if (destination && (destination === drag.room || destination.objects.length < objectLimit)) {
+          if (!moveItem(drag.item,destination,p.x-destination.x,p.y-destination.y)) render()
+        } else {
+          view = drag.view
+          render()
+          if (destination) toast('이 방에는 사물을 더 놓을 수 없습니다.')
+        }
+      } else if (moved && drag?.room) {
         const { id } = drag.room
         const p = position(point(e))
         // Snap only on release, within three screen pixels of another centre.

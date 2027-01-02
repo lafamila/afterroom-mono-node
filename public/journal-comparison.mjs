@@ -1,6 +1,6 @@
 import { clamp } from './rules.mjs'
 import { fitView, half, zoomAt } from './journal-layout.mjs'
-import { comparisonPage, drawPaper, paintPaper, previewRoom } from './journal-view.mjs'
+import { comparisonPage, drawPaper, paintPaper, previewDrag } from './journal-view.mjs'
 
 // The second page is a projection. Its viewport belongs to this reader, and
 // none of its elements are ever passed to the local editor's click handler.
@@ -69,13 +69,17 @@ export function comparePages($, options, ownView, centerOwn, toast) {
   }
 
   function draw(drag, redraw = false) {
-    if (redraw || dragging?.id !== drag?.id) drawPaper(plane, data, null, false, drag?.id ?? front)
+    // Restore the previous preview before moving another object in the same room.
+    const changed = dragging?.id !== drag?.id || dragging?.objectId !== drag?.objectId
+    if (redraw || changed) drawPaper(plane, data, null, false, drag?.id ?? front)
+    else if (dragging?.x === drag?.x && dragging?.y === drag?.y) return
     dragging = drag
     if (!drag) return
-    const element = plane.querySelector('[data-room="' + drag.id + '"]')
+    const room = plane.querySelector('[data-room="' + drag.id + '"]')
+    const element = drag.objectId ? room?.querySelector('.jn-object[data-pin="' + drag.objectId + '"]') : room
     if (!element) return
     element.classList.add('jn-dragging')
-    previewRoom(plane, element, data, drag, null)
+    previewDrag(plane, element, data, drag, null)
   }
 
   function receive({ map, cursor = null }) {
@@ -83,7 +87,6 @@ export function comparePages($, options, ownView, centerOwn, toast) {
       movedAt = performance.now()
     marker.classList.toggle('jn-idle', !!cursor && performance.now() - movedAt > 1500)
     remote = cursor
-    const drag = cursor?.drag
     if (map) {
       const first = !data?.rooms.length
       data = map
@@ -92,8 +95,7 @@ export function comparePages($, options, ownView, centerOwn, toast) {
       $('jn-peer-zoom').hidden = !data.rooms.length
       if (first || !data.rooms.length) paint(fit(data.rooms))
     }
-    if (data && (map || drag?.id !== dragging?.id || drag?.x !== dragging?.x || drag?.y !== dragging?.y))
-      draw(drag, !!map)
+    if (data) draw(cursor?.drag, !!map)
     positionCursor()
   }
 
@@ -156,7 +158,7 @@ export function comparePages($, options, ownView, centerOwn, toast) {
       if (!camera) return null
       const { x, y, drag } = point
       return { ownerId:point.mine ? me : peer.id, x:camera.x + x / camera.zoom,
-        y:camera.y + y / camera.zoom, ...(drag ? { drag } : {}) }
+        y:camera.y + y / camera.zoom, ...(point.mine && drag ? { drag } : {}) }
     },
     point(mine, at = null, drag = null, linger = false) {
       if (authors) return

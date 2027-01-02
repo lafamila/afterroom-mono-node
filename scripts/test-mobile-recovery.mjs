@@ -144,6 +144,7 @@ try {
   })
   await page.tap('#touchJournal')
   await page.tap('#jn-new')
+  await page.tap('#jn-picker [data-shape=top]')
   await page.waitForSelector('.jn-room')
   await lose()
   await page.waitForSelector('#graphics-status')
@@ -159,7 +160,7 @@ try {
   assert.equal(after.game.me.z, before.game.me.z)
   assert.deepEqual(after.game.me.held, before.game.me.held)
   await page.tap('#touchJournal')
-  await page.waitForSelector('.jn-room')
+  await page.waitForSelector('.jn-room[data-shape=top]')
   assert.equal(await page.locator('.jn-room').count(), 1)
   await page.tap('#close')
   // A driver that never restores the old surface should not require a reload.
