@@ -143,6 +143,123 @@ test('invalid updates are atomic and a player can drag only a room from their ow
   assert.equal(sync('b').cursor?.drag, undefined)
 })
 
+test('object drags use absolute paper coordinates and switch targets without changing the saved map', () => {
+  const { live, act } = setup()
+  const session = live()
+  const sync = (id, fields = {}) => act(id, { type:'sync', session, seen:1, ...fields })
+  const map = createMap()
+  const id = map.addRoom(300, -220)
+  const lamp = map.addObject(id, 'lamp'), radio = map.addObject(id, 'radio')
+  const cursor = { ownerId:'a', x:-12.5, y:478 }
+  const room = { id, x:-8.25, y:482.5 }
+  const drag = { ...room, objectId:lamp }
+  sync('a', { map:map.data, cursor:{ ...cursor, drag } })
+  const first = sync('b', { seen:0 })
+  assert.deepEqual(first, { revision:1, map:map.data, cursor:{ ...cursor, drag } })
+  drag.x = 99
+  assert.equal(first.cursor.drag.x, room.x)
+  assert.throws(() => { first.cursor.drag.objectId = radio }, TypeError)
+
+  for (const target of [{ ...room, objectId:radio }, room, { ...room, objectId:lamp }]) {
+    sync('a', { cursor:{ ...cursor, drag:target } })
+    assert.deepEqual(sync('b'), { revision:1, cursor:{ ...cursor, drag:target } })
+  }
+  sync('a', { cursor })
+  assert.deepEqual(sync('b'), { revision:1, cursor })
+  sync('a', { cursor:null })
+  assert.deepEqual(sync('b'), { revision:1, cursor:null })
+})
+
+test('only an object from the specified room on the sender’s own paper can be dragged', () => {
+  const { live, act } = setup()
+  const session = live()
+  const sync = (id, fields = {}) => act(id, { type:'sync', session, seen:0, ...fields })
+  const map = createMap()
+  const id = map.addRoom(0, 0), other = map.addRoom(0, 300)
+  const door = map.addDoor(id, 'right')
+  const lamp = map.addObject(id, 'lamp'), radio = map.addObject(other, 'radio')
+  const cursor = { ownerId:'a', x:0, y:0 }
+  const drag = { id, objectId:lamp, x:0, y:1 }
+  sync('b', { map:map.data })
+  assert.throws(() => sync('a', { cursor:{ ...cursor, drag } }))
+  const invalid = [null, undefined, false, 0, -1, id, door, radio, String(lamp), NaN, Infinity, lamp + .1, {}]
+  for (const bad of [
+    ...invalid.map(objectId => ({ ...drag, objectId })),
+    { ...drag, id:other }, { ...drag, roomId:id }, { ...drag, x:1_000_001 }, { ...drag, y:NaN },
+  ]) assert.throws(() => sync('a', { map:map.data, cursor:{ ...cursor, drag:bad } }))
+  assert.throws(() => sync('a', { map:map.data, cursor:{ ...cursor, ownerId:'b', drag } }))
+  assert.deepEqual(sync('b'), { revision:0, cursor:null })
+})
+
+test('a removed or transferred object cancels the previous preview even if its source room remains', () => {
+  const { live, act } = setup()
+  const session = live()
+  const map = createMap()
+  const id = map.addRoom(0, 0), other = map.addRoom(300, 0)
+  const objectId = map.addObject(id, 'lamp')
+  const cursor = { ownerId:'a', x:300, y:0, drag:{ id, objectId, x:300, y:0 } }
+  const write = fields => act('a', { type:'sync', session, seen:0, ...fields })
+  const read = () => act('b', { type:'sync', session, seen:0 })
+  write({ map:map.data, cursor })
+  const before = map.data
+  assert.ok(map.moveObject(objectId, other, 0, 0))
+  assert.throws(() => write({ map:map.data, cursor }))
+  assert.deepEqual(read(), { revision:1, map:before, cursor })
+  write({ map:map.data })
+  assert.deepEqual(read(), { revision:2, map:map.data, cursor:null })
+  write({ cursor:{ ...cursor, drag:{ ...cursor.drag, id:other } } })
+  map.remove(objectId)
+  write({ map:map.data })
+  assert.deepEqual(read(), { revision:3, map:map.data, cursor:null })
+  act('b', { type:'close', session })
+  assert.deepEqual(write({ cursor }), { ended:true })
+  live()
+  assert.throws(() => write({ cursor }))
+})
+
+test('shared maps preserve four floor plans, object positions and states independently of door conditions', () => {
+  const { live, act } = setup()
+  const session = live()
+  const send = map => act('a', { type:'sync', session, seen:0, map })
+  const read = () => act('b', { type:'sync', session, seen:0 })
+  const map = createMap()
+  const shapes = ['rect', 'cross', 'left', 'top']
+  const states = ['on', 'off', 'open', 'closed']
+  shapes.forEach((shape, i) => {
+    const room = map.addRoom(i * 320, 25, shape)
+    const item = map.addObject(room, i < 2 ? 'lamp' : 'cabinet')
+    assert.ok(map.moveObject(item, room, 12, -25))
+    assert.ok(map.setObjectState(item, states[i]))
+  })
+  const lamp = map.data.rooms[0].objects[0].id
+  const door = map.addDoor(map.data.rooms[1].id, 'top')
+  map.setCondition(map.connect(lamp, door), 'off')
+  send(map.data)
+  const copy = read().map
+  assert.deepEqual(copy, map.data)
+  assert.deepEqual(copy.rooms.map(r => r.shape ?? 'rect'), shapes)
+  assert.deepEqual(copy.rooms.map(r => r.objects[0].state), states)
+  assert.equal(copy.links[0].condition, 'off')
+  for (const edit of [
+    room => { room.shape = 'unknown' },
+    room => { room.objects[0].state = 'closed' },
+    room => { delete room.objects[0].x },
+    room => { Object.assign(room.objects[0], { x:80, y:80 }) },
+  ]) {
+    const invalid = structuredClone(copy)
+    edit(invalid.rooms[1])
+    assert.throws(() => send(invalid))
+  }
+  assert.equal(read().revision, 1)
+  assert.ok(map.setObjectState(lamp, ''))
+  send(map.data)
+  const updated = read()
+  assert.equal(updated.revision, 2)
+  assert.equal(updated.map.rooms[0].objects[0].state, undefined)
+  assert.equal(updated.map.links[0].condition, 'off')
+  assert.equal(copy.rooms[0].objects[0].state, 'on')
+})
+
 test('distance, walls, different rooms or eras, departure, offline state and match end revoke access', () => {
   const invalid = [
     ({ players }) => players[1].x = 1.66,

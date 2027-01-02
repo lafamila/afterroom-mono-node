@@ -24,7 +24,11 @@ function nearby(game, a, b, now) {
 
 const coordinate = n => Number.isFinite(n) && Math.abs(n) <= 1_000_000
 const validPoint = point => coordinate(point.x) && coordinate(point.y)
-const hasRoom = (map, id) => Number.isSafeInteger(id) && id > 0 && map?.rooms.some(room => room.id === id)
+
+function hasDragTarget(map, drag) {
+  const room = map?.rooms.find(room => room.id === drag.id)
+  return !!room && (!Object.hasOwn(drag, 'objectId') || room.objects.some(item => item.id === drag.objectId))
+}
 
 function cursorSnapshot(cursor, self, peer, map) {
   if (cursor === null) return null
@@ -32,9 +36,9 @@ function cursorSnapshot(cursor, self, peer, map) {
     (cursor.ownerId === self.id || cursor.ownerId === peer.id), '잘못된 커서입니다.')
   const { ownerId, x, y, drag } = cursor
   if (drag === undefined) return Object.freeze({ ownerId, x, y })
-  requireRule(ownerId === self.id && only(drag, ['id', 'x', 'y']) &&
-    validPoint(drag) && hasRoom(map, drag.id), '내 지도에 있는 방만 옮길 수 있습니다.')
-  return Object.freeze({ ownerId, x, y, drag: Object.freeze({ id: drag.id, x: drag.x, y: drag.y }) })
+  requireRule(ownerId === self.id && only(drag, ['id', 'objectId', 'x', 'y']) &&
+    validPoint(drag) && hasDragTarget(map, drag), '내 지도에 있는 방과 사물만 옮길 수 있습니다.')
+  return Object.freeze({ ownerId, x, y, drag: Object.freeze({ ...drag }) })
 }
 
 function participant({ id, name }) {
@@ -51,7 +55,6 @@ export class JournalSharing {
   }
 
   check(game, now) {
-    if (!this.#pairs.size) return
     if (!this.#pairs.size) return
     for (const pair of new Set(this.#pairs.values())) {
       const a = game.players.find(p => p.id === pair.from.id)
@@ -117,7 +120,7 @@ export class JournalSharing {
     const map = changed ? journalSnapshot(action.map) : self.map
     let cursor = self.cursor
     if (action.cursor !== undefined) cursor = cursorSnapshot(action.cursor, self, peer, map)
-    else if (changed && cursor?.drag && !hasRoom(map, cursor.drag.id)) cursor = null
+    else if (changed && cursor?.drag && !hasDragTarget(map, cursor.drag)) cursor = null
     if (changed) {
       self.map = map
       self.revision++
