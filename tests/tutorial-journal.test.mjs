@@ -21,6 +21,7 @@ test('the example is a normal journal page with the four practice rooms, their d
   const items = initialItems(world)
   for (const room of page.map.rooms) {
     const actual = world.rooms[room.number - 1]
+    assert.equal(room.shape ?? 'rect',actual.rects.length === 2 ? 'cross' : 'rect')
     assert.deepEqual(room.doors.map(d => d.side).sort(), actual.doors.map(side).sort())
     assert.deepEqual(room.objects.map(o => o.kind).sort(), items.filter(o => o.room === actual.id).map(o => o.kind).sort())
   }
@@ -65,7 +66,9 @@ test('switch labels follow the two assignments and all four power combinations w
     for (const gate of gates) {
       const item = world.origins.find(o => o.id === gate.item)
       const wall = side(world.rooms[0].doors.find(d => d.id === gate.door))
-      const from = first.objects.find(o => o.kind === item.kind).id
+      const recorded = first.objects.find(o => o.kind === item.kind)
+      assert.equal(recorded.state, item.on ? 'on' : 'off')
+      const from = recorded.id
       const to = first.doors.find(d => d.side === wall).id
       const link = map.links.find(l => l.from === from && l.to === to)
       assert.equal(link.condition, gate.openWhen ? 'on' : 'off')

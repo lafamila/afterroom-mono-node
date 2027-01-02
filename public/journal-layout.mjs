@@ -1,7 +1,8 @@
 import { clamp } from './rules.mjs'
+import { half, insideRoom, objectPoint } from './journal-floor.mjs'
 
 // Coordinates belong to the paper only. Nothing here knows the game's room IDs.
-export const half = 108
+export { half }
 const fitPadding = half + 56
 export const grid = 24
 export const walls = {
@@ -61,24 +62,57 @@ function shift(p, normal, amount, sideways = 0) {
   return { x: p.x + normal.x * amount - normal.y * sideways, y: p.y + normal.y * amount + normal.x * sideways }
 }
 
+const separation = (a,b) => Math.max(Math.abs(a.x-b.x),Math.abs(a.y-b.y))
+
+// Preserve the compact automatic arrangement of earlier notebooks. On shaped
+// floors or around hand-placed icons, fill the nearest clear spaces instead.
+function objectsOnPaper(room, doors) {
+  const n = room.objects.length
+  const cols = Math.ceil(Math.sqrt(n))
+  const rows = n && Math.ceil(n/cols)
+  const gap = [0,72,96,52,40][cols]
+  const iconSize = cols === 2 ? 58 : gap-4
+  const custom = room.shape || room.objects.some(o => o.x != null)
+  const points = room.objects.map((item,i) => {
+    if (item.x != null) return item
+    const row = Math.floor(i/cols)
+    const count = Math.min(cols,n-row*cols)
+    return { ...item, x:(i%cols-(count-1)/2)*gap, y:6+(row-(rows-1)/2)*Math.min(gap,88) }
+  })
+  // Resolve the drawn positions without modifying the recorded ones. Moving
+  // a door out of the way therefore reveals the original placement again.
+  const occupied = [...doors]
+  const result = []
+  const order = points.map((_,i) => i)
+  if (custom) order.sort((i,j) => +(room.objects[i].x == null) - +(room.objects[j].x == null))
+  for (const i of order) {
+    const p = points[i]
+    // The chosen location has priority. Only automatic icons ask for extra space.
+    const spacing = room.objects[i].x == null ? iconSize+2 : 16
+    const at = custom ? objectPoint(room,p.x,p.y,occupied,null,spacing) : p
+    const pin = { ...p, room, x:room.x+at.x, y:room.y+at.y }
+    occupied.push(pin)
+    result[i] = pin
+  }
+  return result.map(p => {
+    let size = iconSize
+    if (custom) {
+      for (const q of occupied) if (p !== q)
+        size = Math.min(size, q.kind ? separation(p,q)-2 : 2*(separation(p,q)-22))
+      while (size > 30 && !insideRoom(room,p.x-room.x,p.y-room.y,size/2+4)) size -= 2
+    }
+    return { ...p, size:Math.max(16,size) }
+  })
+}
+
 export function ports(rooms) {
   const pins = new Map()
   for (const room of rooms) {
-    for (const door of room.doors) {
+    const doors = room.doors.map(door => {
       const normal = walls[door.side]
-      pins.set(door.id, { ...door, room, normal, ...shift(room, normal, half), size: 44 })
-    }
-    const n = room.objects.length
-    const cols = Math.ceil(Math.sqrt(n))
-    const rows = n && Math.ceil(n / cols)
-    const gap = [0, 72, 96, 52, 40][cols]
-    for (const [i, item] of room.objects.entries()) {
-      const row = Math.floor(i / cols)
-      const rowSize = Math.min(cols, n - row * cols)
-      const x = room.x + (i % cols - (rowSize - 1) / 2) * gap
-      const y = room.y + 6 + (row - (rows - 1) / 2) * Math.min(gap, 88)
-      pins.set(item.id, { ...item, room, x, y, size: cols === 2 ? 58 : gap - 4 })
-    }
+      return { ...door, room, normal, ...shift(room, normal, half), size:44 }
+    })
+    for (const pin of [...doors, ...objectsOnPaper(room,doors)]) pins.set(pin.id,pin)
   }
   return pins
 }
@@ -184,9 +218,8 @@ function crosses(a, b, item) {
 }
 
 // Keep the condition readable and tappable, even with a full row of icons.
-function localLabel(from, to, labels) {
+function localLabel(from, to, labels, pins) {
   const room = from.room
-  const pins = [...ports([room]).values()]
   const mid = between(from, to, .54)
   const options = [mid]
   for (const x of [0, -56, 56]) {
@@ -207,9 +240,12 @@ function localLabel(from, to, labels) {
   return best
 }
 
-export function trace(from, to, rooms, reciprocal = false, labels = []) {
+export function trace(from, to, rooms, reciprocal = false, labels = [], allPins = null) {
+  const roomPins = from.kind && (allPins
+    ? [...from.room.doors,...from.room.objects].map(item => allPins.get(item.id))
+    : [...ports([from.room]).values()])
   if (from.room === to.room) {
-    const label = localLabel(from, to, labels)
+    const label = localLabel(from, to, labels, roomPins)
     return { d: curve([from, label, to]), ...label, anchor: null }
   }
   const lane = reciprocal ? 7 : 0
@@ -218,7 +254,7 @@ export function trace(from, to, rooms, reciprocal = false, labels = []) {
     // Put the label next to its source, before separate clues merge at a door.
     start = from
     const slots = Object.values(walls).flatMap(n => [-54, 54, -96, 96].map(k => shift(from.room, n, half + 36, k)))
-    const others = [...ports([from.room]).values()].filter(q => q.id !== from.id)
+    const others = roomPins.filter(q => q.id !== from.id)
     let cost = Infinity
     for (const p of slots) {
       let score = length(from, p) + length(p, to)

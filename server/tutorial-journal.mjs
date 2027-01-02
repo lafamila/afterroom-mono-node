@@ -8,7 +8,7 @@ export function tutorialJournal(world) {
   const start = map.addRoom(0, 0)
   const goal = map.addRoom(-312, -12)
   const library = map.addRoom(192, 360)
-  const lounge = map.addRoom(-144, 348)
+  const lounge = map.addRoom(-144, 348, 'cross')
   const top = map.addDoor(start, 'top')
   const right = map.addDoor(start, 'right')
   const left = map.addDoor(start, 'left')
@@ -22,7 +22,9 @@ export function tutorialJournal(world) {
   function appliance(door, pin) {
     const gate = world.gates.get(0).find(g => g.door === door)
     const item = world.origins.find(o => o.id === gate.item)
-    mark(map.addObject(start, item.kind), pin, gate.openWhen ? 'on' : 'off')
+    const id = map.addObject(start, item.kind)
+    map.setObjectState(id, item.on ? 'on' : 'off')
+    mark(id, pin, gate.openWhen ? 'on' : 'off')
   }
 
   // Group writing supplies, place switches next to the doors they unlock,

@@ -1,4 +1,5 @@
 import {distance, fits, kinds, sprayCapacity} from '../public/rules.mjs'
+import {floor, roomShapes} from '../public/room-shapes.mjs'
 
 function randomSource(seed) {
   let state = 2166136261
@@ -31,16 +32,6 @@ function shuffle(values, random) {
     ;[values[i],values[j]]=[values[j],values[i]]
   }
   return values
-}
-
-function floor(w,d,shape) {
-  const full={x:0,z:0,w,d}
-  switch (shape) {
-    case 1: return [{...full,d:5},{...full,w:5}]
-    case 2: return [{...full,d:6},{...full,x:1,w:w-2}]
-    case 3: return [{...full,z:1,d:d-2},{...full,w:5}]
-    default: return [full]
-  }
 }
 
 function furnish(room,random,lampPower) {
@@ -120,7 +111,7 @@ function stockDrawers(world,seed,practice=false) {
 export function tutorialWorld(seed=Math.random()) {
   const rooms=[18,10,10,9].map((w,id)=>({
     id,w,d:w,doors:[{id:id+'-0',x:0,z:-w/2,yaw:0}],goal:id===1,
-    rects:floor(w,w,id===3?1:0),theme:[0,5,1,3][id],seed:417+id
+    rects:floor(w,w,id===3?'cross':'rect'),theme:[0,5,1,3][id],seed:417+id
   }))
   rooms[0].doors.push(
     {id:'0-1',x:9,z:0,yaw:Math.PI/2},
@@ -177,7 +168,8 @@ export function generate(seed,count) {
     const doors=positions.slice(0,goal?1:index===0?3:2+random(2)).map((pos,i)=>({
       ...pos,id:id+'-'+i
     }))
-    const room={id,w,d,doors,goal,rects:floor(w,d,id===0?0:random(4)),theme:random(5),seed:random(1e8)}
+    const shape=roomShapes[id===0?0:random(roomShapes.length)]
+    const room={id,w,d,doors,goal,rects:floor(w,d,shape),theme:random(5),seed:random(1e8)}
     rooms[id]=room
     if (goal) {
       origins.push(prop(id,'phone',0,1.5,Math.PI))
